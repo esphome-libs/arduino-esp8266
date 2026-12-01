@@ -43,19 +43,20 @@ namespace MDNSImplementation
     /**
         CONST STRINGS
     */
-    static const char* scpcLocal    = "local";
-    static const char* scpcServices = "services";
-    static const char* scpcDNSSD    = "dns-sd";
-    static const char* scpcUDP      = "udp";
-    // static const char*                    scpcTCP                 = "tcp";
+    // In flash: on ESP8266 a string literal is RAM; addLabel() reads both
+    static const char scpcLocal[] PROGMEM    = "local";
+    static const char scpcServices[] PROGMEM = "services";
+    static const char scpcDNSSD[] PROGMEM    = "dns-sd";
+    static const char scpcUDP[] PROGMEM      = "udp";
+    // static const char scpcTCP[] PROGMEM   = "tcp";
 
 #ifdef MDNS_IP4_SUPPORT
-    static const char* scpcReverseIP4Domain = "in-addr";
+    static const char scpcReverseIP4Domain[] PROGMEM = "in-addr";
 #endif
 #ifdef MDNS_IP6_SUPPORT
-    static const char* scpcReverseIP6Domain = "ip6";
+    static const char scpcReverseIP6Domain[] PROGMEM = "ip6";
 #endif
-    static const char* scpcReverseTopDomain = "arpa";
+    static const char scpcReverseTopDomain[] PROGMEM = "arpa";
 
     /**
         TRANSFER

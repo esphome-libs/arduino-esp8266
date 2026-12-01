@@ -683,7 +683,8 @@ namespace MDNSImplementation
     {
         bool bResult = false;
 
-        size_t stLength = (p_pcLabel ? (strlen(p_pcLabel) + (p_bPrependUnderline ? 1 : 0)) : 0);
+        // The _P functions read RAM too, so a label may be in flash or in RAM
+        size_t stLength = (p_pcLabel ? (strlen_P(p_pcLabel) + (p_bPrependUnderline ? 1 : 0)) : 0);
         if ((MDNS_DOMAIN_LABEL_MAXLENGTH >= stLength)
             && (MDNS_DOMAIN_MAXLENGTH >= (m_u16NameLength + (1 + stLength))))
         {
@@ -698,7 +699,7 @@ namespace MDNSImplementation
                     m_acName[m_u16NameLength++] = '_';
                     --stLength;
                 }
-                strncpy(&(m_acName[m_u16NameLength]), p_pcLabel, stLength);
+                strncpy_P(&(m_acName[m_u16NameLength]), p_pcLabel, stLength);
                 m_acName[m_u16NameLength + stLength] = 0;
                 m_u16NameLength += stLength;
             }
