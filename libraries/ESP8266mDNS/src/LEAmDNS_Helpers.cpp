@@ -540,33 +540,34 @@ namespace MDNSImplementation
                                               (p_pcValue ? strlen_P(p_pcValue) : 0))))
         {
             pTxt = new stcMDNSServiceTxt;
-            if ((pTxt) && (p_bBorrow))
+            if (pTxt)
             {
-                pTxt->m_pcKey          = const_cast<char*>(p_pcKey);
-                pTxt->m_pcValue        = const_cast<char*>(p_pcValue);
-                pTxt->m_bKeyBorrowed   = true;
-                pTxt->m_bValueBorrowed = true;
-                pTxt->m_bTemp          = p_bTemp;
-                p_pService->m_Txts.add(pTxt);
-            }
-            else if (pTxt)
-            {
-                size_t stLength = (p_pcKey ? strlen(p_pcKey) : 0);
-                pTxt->m_pcKey   = new char[stLength + 1];
-                if (pTxt->m_pcKey)
+                if (p_bBorrow)
                 {
-                    strncpy(pTxt->m_pcKey, p_pcKey, stLength);
-                    pTxt->m_pcKey[stLength] = 0;
+                    pTxt->m_pcKey          = const_cast<char*>(p_pcKey);
+                    pTxt->m_pcValue        = const_cast<char*>(p_pcValue);
+                    pTxt->m_bKeyBorrowed   = true;
+                    pTxt->m_bValueBorrowed = true;
                 }
-
-                if (p_pcValue)
+                else
                 {
-                    stLength        = (p_pcValue ? strlen(p_pcValue) : 0);
-                    pTxt->m_pcValue = new char[stLength + 1];
-                    if (pTxt->m_pcValue)
+                    size_t stLength = (p_pcKey ? strlen(p_pcKey) : 0);
+                    pTxt->m_pcKey   = new char[stLength + 1];
+                    if (pTxt->m_pcKey)
                     {
-                        strncpy(pTxt->m_pcValue, p_pcValue, stLength);
-                        pTxt->m_pcValue[stLength] = 0;
+                        strncpy(pTxt->m_pcKey, p_pcKey, stLength);
+                        pTxt->m_pcKey[stLength] = 0;
+                    }
+
+                    if (p_pcValue)
+                    {
+                        stLength        = (p_pcValue ? strlen(p_pcValue) : 0);
+                        pTxt->m_pcValue = new char[stLength + 1];
+                        if (pTxt->m_pcValue)
+                        {
+                            strncpy(pTxt->m_pcValue, p_pcValue, stLength);
+                            pTxt->m_pcValue[stLength] = 0;
+                        }
                     }
                 }
                 pTxt->m_bTemp = p_bTemp;
