@@ -350,7 +350,7 @@ namespace MDNSImplementation
     */
     MDNSResponder::hMDNSTxt
     MDNSResponder::addStaticServiceTxt(const MDNSResponder::hMDNSService p_hService, PGM_P p_pcKey,
-                                   PGM_P p_pcValue)
+                                       PGM_P p_pcValue)
     {
         stcMDNSService* pService = _findService(p_hService);
         return (pService ? (hMDNSTxt)_addServiceTxt(pService, p_pcKey, p_pcValue, false, true) : 0);
