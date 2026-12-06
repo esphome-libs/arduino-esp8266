@@ -1680,6 +1680,22 @@ namespace MDNSImplementation
     }
 
     /*
+        MDNSResponder::_writeMDNSTxtString
+
+        A TXT key or value; it may be in flash (addServiceTxt_P), so it is read a byte at a time
+    */
+    bool MDNSResponder::_writeMDNSTxtString(PGM_P                                p_pcString,
+                                            MDNSResponder::stcMDNSSendParameter& p_rSendParameter)
+    {
+        bool bResult = true;
+        for (; (bResult) && (p_pcString) && (pgm_read_byte(p_pcString)); ++p_pcString)
+        {
+            bResult = _write8(pgm_read_byte(p_pcString), p_rSendParameter);
+        }
+        return bResult;
+    }
+
+    /*
         MDNSResponder::_writeMDNSAnswer_TXT
 
         Write a MDNS TXT answer to the UDP output buffer.
@@ -1714,23 +1730,10 @@ namespace MDNSImplementation
             for (stcMDNSServiceTxt* pTxt = p_rService.m_Txts.m_pTxts; ((bResult) && (pTxt));
                  pTxt                    = pTxt->m_pNext)
             {
-                unsigned char ucLengthByte = pTxt->length();
-                bResult = ((_udpAppendBuffer((unsigned char*)&ucLengthByte, sizeof(ucLengthByte)))
-                           &&  // Length
-                           (p_rSendParameter.shiftOffset(sizeof(ucLengthByte)))
-                           && ((size_t)os_strlen(pTxt->m_pcKey)
-                               == m_pUDPContext->append(pTxt->m_pcKey, os_strlen(pTxt->m_pcKey)))
-                           &&  // Key
-                           (p_rSendParameter.shiftOffset((size_t)os_strlen(pTxt->m_pcKey)))
-                           && (1 == m_pUDPContext->append("=", 1)) &&  // =
-                           (p_rSendParameter.shiftOffset(1))
-                           && ((!pTxt->m_pcValue)
-                               || (((size_t)os_strlen(pTxt->m_pcValue)
-                                    == m_pUDPContext->append(pTxt->m_pcValue,
-                                                             os_strlen(pTxt->m_pcValue)))
-                                   &&  // Value
-                                   (p_rSendParameter.shiftOffset(
-                                       (size_t)os_strlen(pTxt->m_pcValue))))));
+                bResult = ((_write8(pTxt->length(), p_rSendParameter))                    // Length
+                           && (_writeMDNSTxtString(pTxt->m_pcKey, p_rSendParameter))      // Key
+                           && (_write8('=', p_rSendParameter))                            // =
+                           && (_writeMDNSTxtString(pTxt->m_pcValue, p_rSendParameter)));  // Value
 
                 DEBUG_EX_ERR(if (!bResult) {
                     DEBUG_OUTPUT.printf_P(

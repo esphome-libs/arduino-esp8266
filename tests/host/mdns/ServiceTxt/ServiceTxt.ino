@@ -1,0 +1,222 @@
+/*
+    Host test for TXT items added with addServiceTxt_P, run like KnownAnswers:
+
+        cd tests/host && make FORCE32=1 mdns/ServiceTxt/ServiceTxt
+        bin32/ServiceTxt/ServiceTxt
+
+    Borrowed keys and values must not be copied or freed, must mix with copied ones on update
+    and removal, must be sent in replies, and must suppress a reply when a query already knows them.
+    Exits 0 when every case passes.
+*/
+
+#include <ESP8266WiFi.h>
+#include <ESP8266mDNS.h>
+#include <WiFiUdp.h>
+
+#include <cstdlib>
+#include <cstring>
+
+static constexpr char INSTANCE[] = "txtest";
+static constexpr uint16_t MDNS_PORT = 5353;
+static constexpr uint16_t CLIENT_PORT = 5354;
+static constexpr uint32_t SETTLE_MS = 6000;  // probing and announcing done
+static constexpr uint32_t REPLY_WAIT_MS = 500;
+
+// Not heap: freeing any of them aborts the test
+static const char KEY_A[] PROGMEM = "a";
+static const char KEY_B[] PROGMEM = "bb";
+static const char KEY_C[] PROGMEM = "c";
+static const char VALUE_1[] PROGMEM = "1";
+static const char VALUE_2[] PROGMEM = "two";
+static const char VALUE_3[] PROGMEM = "three";
+
+static size_t arrayAllocations = 0;  // new[] is what copies a key or value
+
+void* operator new(size_t size) {
+  void* p = malloc(size ? size : 1);
+  if (!p) {
+    abort();
+  }
+  return p;
+}
+void* operator new[](size_t size) {
+  ++arrayAllocations;
+  return operator new(size);
+}
+void operator delete(void* p) noexcept {
+  free(p);
+}
+void operator delete[](void* p) noexcept {
+  free(p);
+}
+void operator delete(void* p, size_t) noexcept {
+  free(p);
+}
+void operator delete[](void* p, size_t) noexcept {
+  free(p);
+}
+
+static int failures = 0;
+
+static void check(bool ok, const char* what) {
+  Serial.printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+  failures += ok ? 0 : 1;
+}
+
+struct Packet {
+  uint8_t data[512];
+  size_t len = 0;
+
+  void u8(uint8_t v) {
+    data[len++] = v;
+  }
+  void u16(uint16_t v) {
+    u8(v >> 8);
+    u8(v & 0xff);
+  }
+  void u32(uint32_t v) {
+    u16(v >> 16);
+    u16(v & 0xffff);
+  }
+  void label(const char* s) {
+    u8(strlen(s));
+    memcpy(&data[len], s, strlen(s));
+    len += strlen(s);
+  }
+};
+
+// What the service advertises once setup() is done
+static const char* const EXPECTED[] = { "a=x", "c=three" };
+
+// A TXT query for our instance, plus a second question so it is not a legacy query, maybe with
+// a known TXT answer holding the given strings
+static void buildQuery(Packet& p, const char* const* known, size_t count) {
+  p.len = 0;
+  p.u16(0);
+  p.u16(0);
+  p.u16(2);
+  p.u16(count ? 1 : 0);
+  p.u16(0);
+  p.u16(0);
+  const uint16_t instanceOffset = p.len;
+  p.label(INSTANCE);
+  const uint16_t serviceOffset = p.len;
+  p.label("_http");
+  p.label("_tcp");
+  p.label("local");
+  p.u8(0);
+  p.u16(16);      // TXT
+  p.u16(0x8001);  // IN, unicast reply wanted
+
+  p.label("_other");
+  p.u16(0xc000 | (serviceOffset + 6));  // _tcp.local
+  p.u16(12);
+  p.u16(1);
+
+  if (count) {
+    p.u16(0xc000 | instanceOffset);
+    p.u16(16);
+    p.u16(1);
+    p.u32(4500);
+    const size_t rdLength = p.len;
+    p.u16(0);
+    for (size_t i = 0; i < count; ++i) {
+      p.label(known[i]);
+    }
+    const uint16_t n = p.len - rdLength - 2;
+    p.data[rdLength] = n >> 8;
+    p.data[rdLength + 1] = n & 0xff;
+  }
+}
+
+static bool holds(const uint8_t* reply, int size, const char* s) {
+  const size_t n = strlen(s);
+  for (int i = 0; i + 1 + (int)n <= size; ++i) {
+    if ((n == reply[i]) && (0 == memcmp(&reply[i + 1], s, n))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+struct Case {
+  const char* name;
+  const char* const* known;
+  size_t knownCount;
+  bool expectReply;
+};
+
+static const char* const STALE[] = { "a=x", "c=3" };
+
+static const Case CASES[] = {
+  { "reply holds borrowed and copied items", nullptr, 0, true },
+  { "known TXT answer suppresses the reply", EXPECTED, 2, false },
+  { "a different known value does not", STALE, 2, true },
+};
+
+static WiFiUDP client;
+static size_t caseIndex = 0;
+static uint32_t caseStart = 0;
+static bool sent = false;
+static bool gotReply = false;
+static bool replyOk = false;
+
+void setup() {
+  Serial.begin(115200);
+  MDNS.begin(INSTANCE);
+  MDNSResponder::hMDNSService service = MDNS.addService(INSTANCE, "http", "tcp", 80);
+
+  arrayAllocations = 0;
+  check(MDNS.addServiceTxt_P(service, KEY_A, VALUE_1) && MDNS.addServiceTxt_P(service, KEY_B, VALUE_2)
+          && (0 == arrayAllocations),
+        "addServiceTxt_P copies nothing");
+  check(MDNS.addServiceTxt(service, "c", "3") && (2 == arrayAllocations),
+        "addServiceTxt still copies");
+  // Copied value over a borrowed key, borrowed value over a copied one
+  check(MDNS.addServiceTxt(service, "a", "x") && MDNS.addServiceTxt_P(service, KEY_C, VALUE_3),
+        "updates mix borrowed and copied strings");
+  check(MDNS.removeServiceTxt(service, "bb"), "a borrowed item is removed without freeing");
+
+  client.begin(CLIENT_PORT);
+}
+
+void loop() {
+  MDNS.update();
+  if (millis() < SETTLE_MS) {
+    return;
+  }
+  if (caseIndex >= (sizeof(CASES) / sizeof(CASES[0]))) {
+    Serial.printf("%s\n", failures ? "FAILED" : "PASSED");
+    exit(failures ? 1 : 0);
+  }
+
+  const Case& c = CASES[caseIndex];
+  if (!sent) {
+    static Packet p;
+    buildQuery(p, c.known, c.knownCount);
+    gotReply = replyOk = false;
+    if (!client.beginPacket(WiFi.localIP(), MDNS_PORT) || (client.write(p.data, p.len) != p.len)
+        || !client.endPacket()) {
+      Serial.printf("FAIL: %s: query not sent\n", c.name);
+      ++failures;
+    }
+    caseStart = millis();
+    sent = true;
+    return;
+  }
+
+  if (int size = client.parsePacket()) {
+    uint8_t reply[1400];
+    size = client.read(reply, sizeof(reply));
+    gotReply = true;
+    replyOk = holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
+              && !holds(reply, size, "bb=two");
+  }
+  if (millis() - caseStart < REPLY_WAIT_MS) {
+    return;
+  }
+
+  check(c.expectReply ? (gotReply && replyOk) : !gotReply, c.name);
+  ++caseIndex;
+  sent = false;
+}

@@ -343,6 +343,20 @@ namespace MDNSImplementation
     }
 
     /*
+        MDNSResponder::addServiceTxt_P
+
+        Add a static service TXT item whose key and value are used in place, not copied.
+
+    */
+    MDNSResponder::hMDNSTxt
+    MDNSResponder::addServiceTxt_P(const MDNSResponder::hMDNSService p_hService, PGM_P p_pcKey,
+                                   PGM_P p_pcValue)
+    {
+        stcMDNSService* pService = _findService(p_hService);
+        return (pService ? (hMDNSTxt)_addServiceTxt(pService, p_pcKey, p_pcValue, false, true) : 0);
+    }
+
+    /*
         MDNSResponder::addServiceTxt (uint32_t)
 
         Formats: http://www.cplusplus.com/reference/cstdio/printf/

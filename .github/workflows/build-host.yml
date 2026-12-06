@@ -48,3 +48,8 @@ jobs:
         cd tests/host
         make -j FORCE32=1 mdns/KnownAnswers/KnownAnswers
         timeout 120 ./bin32/KnownAnswers/KnownAnswers
+    - name: mDNS borrowed TXT items
+      run: |
+        cd tests/host
+        make -j FORCE32=1 mdns/ServiceTxt/ServiceTxt
+        timeout 120 ./bin32/ServiceTxt/ServiceTxt
