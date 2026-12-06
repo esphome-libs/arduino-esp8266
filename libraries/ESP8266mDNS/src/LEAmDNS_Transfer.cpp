@@ -1682,7 +1682,7 @@ namespace MDNSImplementation
     /*
         MDNSResponder::_writeMDNSTxtString
 
-        A TXT key or value; it may be in flash (addServiceTxt_P), so it is read a byte at a time
+        A TXT key or value; it may be in flash (addStaticServiceTxt), so it is read a byte at a time
     */
     bool MDNSResponder::_writeMDNSTxtString(PGM_P                                p_pcString,
                                             MDNSResponder::stcMDNSSendParameter& p_rSendParameter)

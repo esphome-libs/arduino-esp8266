@@ -39,7 +39,7 @@ namespace MDNSImplementation
         STRUCTS
     */
 
-    // strcmp for TXT keys and values, either of which may be in flash (addServiceTxt_P)
+    // strcmp for TXT keys and values, either of which may be in flash (addStaticServiceTxt)
     static int _txtStrcmp(PGM_P p_pcA, PGM_P p_pcB)
     {
         unsigned char a, b;

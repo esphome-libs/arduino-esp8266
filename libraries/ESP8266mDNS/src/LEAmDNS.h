@@ -123,8 +123,8 @@
 
 #include "ESP8266WiFi.h"
 
-// MDNSResponder::addServiceTxt_P is available
-#define MDNS_HAS_ADD_SERVICE_TXT_P 1
+// MDNSResponder::addStaticServiceTxt is available
+#define MDNS_HAS_ADD_STATIC_SERVICE_TXT 1
 
 namespace esp8266
 {
@@ -269,9 +269,9 @@ namespace MDNSImplementation
                                int16_t p_i16Value);
         hMDNSTxt addServiceTxt(const hMDNSService p_hService, const char* p_pcKey,
                                int8_t p_i8Value);
-        // Like addServiceTxt, but key and value are not copied: they may be in flash and must
+        // Like addServiceTxt, but key and value are not copied: they may be in flash or RAM and must
         // outlive the service
-        hMDNSTxt addServiceTxt_P(const hMDNSService p_hService, PGM_P p_pcKey, PGM_P p_pcValue);
+        hMDNSTxt addStaticServiceTxt(const hMDNSService p_hService, PGM_P p_pcKey, PGM_P p_pcValue);
 
         // Remove an existing (static) MDNS TXT item from the service
         bool removeServiceTxt(const hMDNSService p_hService, const hMDNSTxt p_hTxt);
@@ -611,7 +611,7 @@ namespace MDNSImplementation
             char*              m_pcKey;
             char*              m_pcValue;
             bool               m_bTemp;
-            // Set by addServiceTxt_P: the caller's string (maybe in flash), never freed
+            // Set by addStaticServiceTxt: the caller's string (maybe in flash), never freed
             bool m_bKeyBorrowed;
             bool m_bValueBorrowed;
 

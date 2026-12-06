@@ -1,5 +1,5 @@
 /*
-    Host test for TXT items added with addServiceTxt_P, run like KnownAnswers:
+    Host test for TXT items added with addStaticServiceTxt, run like KnownAnswers:
 
         cd tests/host && make FORCE32=1 mdns/ServiceTxt/ServiceTxt
         bin32/ServiceTxt/ServiceTxt
@@ -167,13 +167,13 @@ void setup() {
   MDNSResponder::hMDNSService service = MDNS.addService(INSTANCE, "http", "tcp", 80);
 
   arrayAllocations = 0;
-  check(MDNS.addServiceTxt_P(service, KEY_A, VALUE_1) && MDNS.addServiceTxt_P(service, KEY_B, VALUE_2)
+  check(MDNS.addStaticServiceTxt(service, KEY_A, VALUE_1) && MDNS.addStaticServiceTxt(service, KEY_B, VALUE_2)
           && (0 == arrayAllocations),
-        "addServiceTxt_P copies nothing");
+        "addStaticServiceTxt copies nothing");
   check(MDNS.addServiceTxt(service, "c", "3") && (2 == arrayAllocations),
         "addServiceTxt still copies");
   // Copied value over a borrowed key, borrowed value over a copied one
-  check(MDNS.addServiceTxt(service, "a", "x") && MDNS.addServiceTxt_P(service, KEY_C, VALUE_3),
+  check(MDNS.addServiceTxt(service, "a", "x") && MDNS.addStaticServiceTxt(service, KEY_C, VALUE_3),
         "updates mix borrowed and copied strings");
   check(MDNS.removeServiceTxt(service, "bb"), "a borrowed item is removed without freeing");
 
