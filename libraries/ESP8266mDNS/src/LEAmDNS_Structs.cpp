@@ -39,6 +39,18 @@ namespace MDNSImplementation
         STRUCTS
     */
 
+    // strcmp for TXT keys and values, either of which may be in flash (addStaticServiceTxt)
+    static int _txtStrcmp(PGM_P p_pcA, PGM_P p_pcB)
+    {
+        unsigned char a, b;
+        do
+        {
+            a = pgm_read_byte(p_pcA++);
+            b = pgm_read_byte(p_pcB++);
+        } while ((a) && (a == b));
+        return a - b;
+    }
+
     /**
         MDNSResponder::stcMDNSServiceTxt
 
@@ -56,7 +68,7 @@ namespace MDNSImplementation
                                                         const char* p_pcValue /*= 0*/,
                                                         bool        p_bTemp /*= false*/) :
         m_pNext(0),
-        m_pcKey(0), m_pcValue(0), m_bTemp(p_bTemp)
+        m_pcKey(0), m_pcValue(0), m_bTemp(p_bTemp), m_bKeyBorrowed(false), m_bValueBorrowed(false)
     {
         setKey(p_pcKey);
         setValue(p_pcValue);
@@ -68,7 +80,7 @@ namespace MDNSImplementation
     MDNSResponder::stcMDNSServiceTxt::stcMDNSServiceTxt(
         const MDNSResponder::stcMDNSServiceTxt& p_Other) :
         m_pNext(0),
-        m_pcKey(0), m_pcValue(0), m_bTemp(false)
+        m_pcKey(0), m_pcValue(0), m_bTemp(false), m_bKeyBorrowed(false), m_bValueBorrowed(false)
     {
         operator=(p_Other);
     }
@@ -130,7 +142,7 @@ namespace MDNSImplementation
         {
             if (allocKey(p_stLength))
             {
-                strncpy(m_pcKey, p_pcKey, p_stLength);
+                strncpy_P(m_pcKey, p_pcKey, p_stLength);
                 m_pcKey[p_stLength] = 0;
                 bResult             = true;
             }
@@ -143,7 +155,7 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::stcMDNSServiceTxt::setKey(const char* p_pcKey)
     {
-        return setKey(p_pcKey, (p_pcKey ? strlen(p_pcKey) : 0));
+        return setKey(p_pcKey, (p_pcKey ? strlen_P(p_pcKey) : 0));
     }
 
     /*
@@ -151,11 +163,12 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::stcMDNSServiceTxt::releaseKey(void)
     {
-        if (m_pcKey)
+        if ((m_pcKey) && (!m_bKeyBorrowed))
         {
             delete[] m_pcKey;
-            m_pcKey = 0;
         }
+        m_pcKey        = 0;
+        m_bKeyBorrowed = false;
         return true;
     }
 
@@ -184,7 +197,7 @@ namespace MDNSImplementation
         {
             if (allocValue(p_stLength))
             {
-                strncpy(m_pcValue, p_pcValue, p_stLength);
+                strncpy_P(m_pcValue, p_pcValue, p_stLength);
                 m_pcValue[p_stLength] = 0;
                 bResult               = true;
             }
@@ -201,7 +214,7 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::stcMDNSServiceTxt::setValue(const char* p_pcValue)
     {
-        return setValue(p_pcValue, (p_pcValue ? strlen(p_pcValue) : 0));
+        return setValue(p_pcValue, (p_pcValue ? strlen_P(p_pcValue) : 0));
     }
 
     /*
@@ -209,11 +222,12 @@ namespace MDNSImplementation
     */
     bool MDNSResponder::stcMDNSServiceTxt::releaseValue(void)
     {
-        if (m_pcValue)
+        if ((m_pcValue) && (!m_bValueBorrowed))
         {
             delete[] m_pcValue;
-            m_pcValue = 0;
         }
+        m_pcValue        = 0;
+        m_bValueBorrowed = false;
         return true;
     }
 
@@ -245,9 +259,9 @@ namespace MDNSImplementation
         size_t stLength = 0;
         if (m_pcKey)
         {
-            stLength += strlen(m_pcKey);                      // Key
-            stLength += 1;                                    // '='
-            stLength += (m_pcValue ? strlen(m_pcValue) : 0);  // Value
+            stLength += strlen_P(m_pcKey);                      // Key
+            stLength += 1;                                      // '='
+            stLength += (m_pcValue ? strlen_P(m_pcValue) : 0);  // Value
         }
         return stLength;
     }
@@ -395,7 +409,7 @@ namespace MDNSImplementation
 
         for (stcMDNSServiceTxt* pTxt = m_pTxts; pTxt; pTxt = pTxt->m_pNext)
         {
-            if ((p_pcKey) && (0 == strcmp(pTxt->m_pcKey, p_pcKey)))
+            if ((p_pcKey) && (0 == _txtStrcmp(pTxt->m_pcKey, p_pcKey)))
             {
                 pResult = pTxt;
                 break;
@@ -414,7 +428,7 @@ namespace MDNSImplementation
 
         for (const stcMDNSServiceTxt* pTxt = m_pTxts; pTxt; pTxt = pTxt->m_pNext)
         {
-            if ((p_pcKey) && (0 == strcmp(pTxt->m_pcKey, p_pcKey)))
+            if ((p_pcKey) && (0 == _txtStrcmp(pTxt->m_pcKey, p_pcKey)))
             {
                 pResult = pTxt;
                 break;
@@ -566,8 +580,7 @@ namespace MDNSImplementation
             {
                 const stcMDNSServiceTxt* pOtherTxt = p_Other.find(pTxt->m_pcKey);
                 bResult = ((pOtherTxt) && (pTxt->m_pcValue) && (pOtherTxt->m_pcValue)
-                           && (strlen(pTxt->m_pcValue) == strlen(pOtherTxt->m_pcValue))
-                           && (0 == strcmp(pTxt->m_pcValue, pOtherTxt->m_pcValue)));
+                           && (0 == _txtStrcmp(pTxt->m_pcValue, pOtherTxt->m_pcValue)));
             }
             // Compare B->A
             for (const stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; ((bResult) && (pOtherTxt));
@@ -575,8 +588,7 @@ namespace MDNSImplementation
             {
                 const stcMDNSServiceTxt* pTxt = find(pOtherTxt->m_pcKey);
                 bResult = ((pTxt) && (pOtherTxt->m_pcValue) && (pTxt->m_pcValue)
-                           && (strlen(pOtherTxt->m_pcValue) == strlen(pTxt->m_pcValue))
-                           && (0 == strcmp(pOtherTxt->m_pcValue, pTxt->m_pcValue)));
+                           && (0 == _txtStrcmp(pOtherTxt->m_pcValue, pTxt->m_pcValue)));
             }
         }
         return bResult;

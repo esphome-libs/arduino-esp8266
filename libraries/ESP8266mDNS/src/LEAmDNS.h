@@ -123,6 +123,9 @@
 
 #include "ESP8266WiFi.h"
 
+// MDNSResponder::addStaticServiceTxt is available
+#define MDNS_HAS_ADD_STATIC_SERVICE_TXT 1
+
 namespace esp8266
 {
 
@@ -266,6 +269,9 @@ namespace MDNSImplementation
                                int16_t p_i16Value);
         hMDNSTxt addServiceTxt(const hMDNSService p_hService, const char* p_pcKey,
                                int8_t p_i8Value);
+        // Like addServiceTxt, but key and value are not copied: they may be in flash or RAM and must
+        // outlive the service
+        hMDNSTxt addStaticServiceTxt(const hMDNSService p_hService, PGM_P p_pcKey, PGM_P p_pcValue);
 
         // Remove an existing (static) MDNS TXT item from the service
         bool removeServiceTxt(const hMDNSService p_hService, const hMDNSTxt p_hTxt);
@@ -605,6 +611,9 @@ namespace MDNSImplementation
             char*              m_pcKey;
             char*              m_pcValue;
             bool               m_bTemp;
+            // Set by addStaticServiceTxt: the caller's string (maybe in flash), never freed
+            bool m_bKeyBorrowed;
+            bool m_bValueBorrowed;
 
             stcMDNSServiceTxt(const char* p_pcKey = 0, const char* p_pcValue = 0,
                               bool p_bTemp = false);
@@ -1320,6 +1329,7 @@ namespace MDNSImplementation
                                        stcMDNSSendParameter& p_rSendParameter);
         bool _writeMDNSAnswer_PTR_NAME(stcMDNSService&       p_rService,
                                        stcMDNSSendParameter& p_rSendParameter);
+        bool _writeMDNSTxtString(PGM_P p_pcString, stcMDNSSendParameter& p_rSendParameter);
         bool _writeMDNSAnswer_TXT(stcMDNSService&       p_rService,
                                   stcMDNSSendParameter& p_rSendParameter);
 #ifdef MDNS_IP6_SUPPORT
@@ -1365,16 +1375,19 @@ namespace MDNSImplementation
 
         /* SERVICE TXT */
         stcMDNSServiceTxt* _allocServiceTxt(stcMDNSService* p_pService, const char* p_pcKey,
-                                            const char* p_pcValue, bool p_bTemp);
+                                            const char* p_pcValue, bool p_bTemp,
+                                            bool p_bBorrow = false);
         bool _releaseServiceTxt(stcMDNSService* p_pService, stcMDNSServiceTxt* p_pTxt);
         stcMDNSServiceTxt* _updateServiceTxt(stcMDNSService* p_pService, stcMDNSServiceTxt* p_pTxt,
-                                             const char* p_pcValue, bool p_bTemp);
+                                             const char* p_pcValue, bool p_bTemp,
+                                             bool p_bBorrow = false);
 
         stcMDNSServiceTxt* _findServiceTxt(stcMDNSService* p_pService, const char* p_pcKey);
         stcMDNSServiceTxt* _findServiceTxt(stcMDNSService* p_pService, const hMDNSTxt p_hTxt);
 
         stcMDNSServiceTxt* _addServiceTxt(stcMDNSService* p_pService, const char* p_pcKey,
-                                          const char* p_pcValue, bool p_bTemp);
+                                          const char* p_pcValue, bool p_bTemp,
+                                          bool p_bBorrow = false);
 
         stcMDNSServiceTxt* _answerKeyValue(const hMDNSServiceQuery p_hServiceQuery,
                                            const uint32_t          p_u32AnswerIndex);

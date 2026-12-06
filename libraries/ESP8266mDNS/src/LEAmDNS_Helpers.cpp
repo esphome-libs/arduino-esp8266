@@ -530,34 +530,44 @@ namespace MDNSImplementation
     */
     MDNSResponder::stcMDNSServiceTxt*
     MDNSResponder::_allocServiceTxt(MDNSResponder::stcMDNSService* p_pService, const char* p_pcKey,
-                                    const char* p_pcValue, bool p_bTemp)
+                                    const char* p_pcValue, bool p_bTemp, bool p_bBorrow)
     {
         stcMDNSServiceTxt* pTxt = 0;
 
         if ((p_pService) && (p_pcKey)
-            && (MDNS_SERVICE_TXT_MAXLENGTH > (p_pService->m_Txts.length() + 1 +      // Length byte
-                                              (p_pcKey ? strlen(p_pcKey) : 0) + 1 +  // '='
-                                              (p_pcValue ? strlen(p_pcValue) : 0))))
+            && (MDNS_SERVICE_TXT_MAXLENGTH > (p_pService->m_Txts.length() + 1 +  // Length byte
+                                              strlen_P(p_pcKey) + 1 +            // '='
+                                              (p_pcValue ? strlen_P(p_pcValue) : 0))))
         {
             pTxt = new stcMDNSServiceTxt;
             if (pTxt)
             {
-                size_t stLength = (p_pcKey ? strlen(p_pcKey) : 0);
-                pTxt->m_pcKey   = new char[stLength + 1];
-                if (pTxt->m_pcKey)
+                if (p_bBorrow)
                 {
-                    strncpy(pTxt->m_pcKey, p_pcKey, stLength);
-                    pTxt->m_pcKey[stLength] = 0;
+                    pTxt->m_pcKey          = const_cast<char*>(p_pcKey);
+                    pTxt->m_pcValue        = const_cast<char*>(p_pcValue);
+                    pTxt->m_bKeyBorrowed   = true;
+                    pTxt->m_bValueBorrowed = true;
                 }
-
-                if (p_pcValue)
+                else
                 {
-                    stLength        = (p_pcValue ? strlen(p_pcValue) : 0);
-                    pTxt->m_pcValue = new char[stLength + 1];
-                    if (pTxt->m_pcValue)
+                    size_t stLength = (p_pcKey ? strlen(p_pcKey) : 0);
+                    pTxt->m_pcKey   = new char[stLength + 1];
+                    if (pTxt->m_pcKey)
                     {
-                        strncpy(pTxt->m_pcValue, p_pcValue, stLength);
-                        pTxt->m_pcValue[stLength] = 0;
+                        strncpy(pTxt->m_pcKey, p_pcKey, stLength);
+                        pTxt->m_pcKey[stLength] = 0;
+                    }
+
+                    if (p_pcValue)
+                    {
+                        stLength        = (p_pcValue ? strlen(p_pcValue) : 0);
+                        pTxt->m_pcValue = new char[stLength + 1];
+                        if (pTxt->m_pcValue)
+                        {
+                            strncpy(pTxt->m_pcValue, p_pcValue, stLength);
+                            pTxt->m_pcValue[stLength] = 0;
+                        }
                     }
                 }
                 pTxt->m_bTemp = p_bTemp;
@@ -584,14 +594,24 @@ namespace MDNSImplementation
     MDNSResponder::stcMDNSServiceTxt*
     MDNSResponder::_updateServiceTxt(MDNSResponder::stcMDNSService*    p_pService,
                                      MDNSResponder::stcMDNSServiceTxt* p_pTxt,
-                                     const char* p_pcValue, bool p_bTemp)
+                                     const char* p_pcValue, bool p_bTemp, bool p_bBorrow)
     {
         if ((p_pService) && (p_pTxt)
             && (MDNS_SERVICE_TXT_MAXLENGTH
-                > (p_pService->m_Txts.length() - (p_pTxt->m_pcValue ? strlen(p_pTxt->m_pcValue) : 0)
-                   + (p_pcValue ? strlen(p_pcValue) : 0))))
+                > (p_pService->m_Txts.length()
+                   - (p_pTxt->m_pcValue ? strlen_P(p_pTxt->m_pcValue) : 0)
+                   + (p_pcValue ? strlen_P(p_pcValue) : 0))))
         {
-            p_pTxt->update(p_pcValue);
+            if (p_bBorrow)
+            {
+                p_pTxt->releaseValue();
+                p_pTxt->m_pcValue        = const_cast<char*>(p_pcValue);
+                p_pTxt->m_bValueBorrowed = true;
+            }
+            else
+            {
+                p_pTxt->update(p_pcValue);
+            }
             p_pTxt->m_bTemp = p_bTemp;
         }
         return p_pTxt;
@@ -621,20 +641,20 @@ namespace MDNSImplementation
     */
     MDNSResponder::stcMDNSServiceTxt*
     MDNSResponder::_addServiceTxt(MDNSResponder::stcMDNSService* p_pService, const char* p_pcKey,
-                                  const char* p_pcValue, bool p_bTemp)
+                                  const char* p_pcValue, bool p_bTemp, bool p_bBorrow)
     {
         stcMDNSServiceTxt* pResult = 0;
 
-        if ((p_pService) && (p_pcKey) && (strlen(p_pcKey)))
+        if ((p_pService) && (p_pcKey) && (pgm_read_byte(p_pcKey)))
         {
             stcMDNSServiceTxt* pTxt = p_pService->m_Txts.find(p_pcKey);
             if (pTxt)
             {
-                pResult = _updateServiceTxt(p_pService, pTxt, p_pcValue, p_bTemp);
+                pResult = _updateServiceTxt(p_pService, pTxt, p_pcValue, p_bTemp, p_bBorrow);
             }
             else
             {
-                pResult = _allocServiceTxt(p_pService, p_pcKey, p_pcValue, p_bTemp);
+                pResult = _allocServiceTxt(p_pService, p_pcKey, p_pcValue, p_bTemp, p_bBorrow);
             }
         }
         return pResult;
