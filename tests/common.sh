@@ -264,7 +264,12 @@ function fetch_and_unpack()
 
     case $archive in
     *".zip")
-        unzip -q "$archive"
+        # Not every Windows runner image has unzip
+        if command -v unzip >/dev/null; then
+            unzip -q "$archive"
+        else
+            python3 -m zipfile -e "$archive" .
+        fi
         ;;
     *)
         tar xf "$archive"
