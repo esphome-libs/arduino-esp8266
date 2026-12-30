@@ -247,6 +247,8 @@ extern "C" void __loop_end (void)
 
 extern "C" void loop_end (void) __attribute__ ((weak, alias("__loop_end")));
 
+extern "C" void repair_stuck_wifi_queue(void);  // core_esp8266_wifi_tx_order.cpp
+
 static void loop_wrapper() {
     static bool setup_done = false;
     preloop_update_frequency();
@@ -256,6 +258,7 @@ static void loop_wrapper() {
     }
     loop();
     loop_end();
+    repair_stuck_wifi_queue();
     cont_check(g_pcont);
     if (serialEventRun) {
         serialEventRun();
