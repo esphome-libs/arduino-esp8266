@@ -77,19 +77,20 @@ static inline __attribute__((always_inline)) bool is_end_pending()
     return (interrupt_status & INTERRUPT_TX_END) != 0;
 }
 
-// Returns the active queue if the pending end (of its frame or its RTS) belongs to it, else new_queue.
+// Returns the older queue that the pending end belongs to (of its frame or its RTS), else new_queue.
 static uint32_t IRAM_ATTR get_queue_to_finish(uint32_t new_queue)
 {
-    const uint32_t active_queue = tx_state.active_queue;
-    if (!is_end_pending() || active_queue >= TX_QUEUE_COUNT)
+    if (!is_end_pending())
         return new_queue;
-    const bool sending = tx_state.frame_on_air != nullptr;
-    // During a burst the library also keeps a queue active that has nothing to finish
-    if (!sending && open_rts_queue != active_queue)
-        return new_queue;
-    const TxQueueState unfinished_state
-        = sending ? TxQueueState::TX_QUEUE_STATE_SENDING : TxQueueState::TX_QUEUE_STATE_WAITING;
-    return tx_state.queues[active_queue].state == unfinished_state ? active_queue : new_queue;
+    uint32_t     queue            = open_rts_queue;
+    TxQueueState unfinished_state = TxQueueState::TX_QUEUE_STATE_WAITING;
+    if (tx_state.frame_on_air != nullptr)
+    {
+        queue            = tx_state.active_queue;
+        unfinished_state = TxQueueState::TX_QUEUE_STATE_SENDING;
+    }
+    return queue < TX_QUEUE_COUNT && tx_state.queues[queue].state == unfinished_state ? queue
+                                                                                      : new_queue;
 }
 
 // Called when new_queue has the result of its RTS. Returns the older queue if the result of its RTS is still open, else
@@ -112,7 +113,8 @@ static uint32_t IRAM_ATTR activate_queue_to_finish(uint32_t new_queue)
         if (tx_state.queues[queue].state == TxQueueState::TX_QUEUE_STATE_WAITING)
             tx_state.active_queue = queue;
     }
-    open_rts_queue = TX_QUEUE_COUNT;
+    // If this was the result of the older RTS, the one of new_queue is still to come
+    open_rts_queue = queue == new_queue ? TX_QUEUE_COUNT : new_queue;
     return queue;
 }
 
@@ -123,7 +125,9 @@ extern "C"
     {
         const uint32_t queue  = get_queue_to_finish(new_queue);
         tx_state.active_queue = queue;
-        if (queue == new_queue)
+        // With two open, the older one gets its result first. SDK 3.0.5 reports an RTS after its data, then none is open.
+        if (queue != open_rts_queue
+            && tx_state.queues[new_queue].state == TxQueueState::TX_QUEUE_STATE_WAITING)
             open_rts_queue = new_queue;
     }
 
@@ -131,6 +135,7 @@ extern "C"
     void IRAM_ATTR core_lmacProcessTXStartData(uint32_t new_queue)
     {
         const uint32_t queue = activate_queue_to_finish(new_queue);
+        open_rts_queue       = TX_QUEUE_COUNT;
         if (queue != new_queue)
             lmacProcessCtsTimeout(queue);
         lmacProcessTXStartData(new_queue);
