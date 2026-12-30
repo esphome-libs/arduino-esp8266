@@ -1,5 +1,5 @@
 /*
- * Fix for the transmit interrupt of the closed Wi-Fi library (libpp.a).
+ * Fixes for mixed up and lost transmit interrupts of the closed Wi-Fi library (libpp.a).
  *
  * The library has several transmit queues but sends one frame at a time. It
  * remembers which queue is sending: the active queue. Before some frames it
@@ -41,11 +41,12 @@ extern "C"
     void lmacProcessTXStartData(uint32_t queue);
     void lmacProcessCtsTimeout(uint32_t queue);
     void lmacProcessTxRtsError(uint32_t error, uint32_t queue);
-    void lmacTxFrame(void* frame, uint32_t queue);  // only takes a frame for an idle queue
+    // Stops in an endless loop if the queue is not idle
+    void lmacTxFrame(void* frame, uint32_t queue);
 
 }  // extern "C"
 
-// The library's interrupt handler, which calls the functions below, keeps the interrupt status here
+// The library's interrupt handler keeps the interrupt status here. Only valid in the core_ functions and their helpers.
 register uint32_t interrupt_status asm("a12");
 
 static constexpr uint32_t TX_QUEUE_COUNT = 8;
@@ -68,20 +69,18 @@ struct TxQueue
 };
 struct TxState
 {
-    uint8_t  active_queue;   // TX_QUEUE_COUNT or higher: none
-    uint32_t statistics[8];  // lmacConfMib
-    uint8_t  library_data_before_frame[4];
-    void*    frame_on_air;
-    uint8_t  library_data_after_frame[4];
-    TxQueue  queues[TX_QUEUE_COUNT];
+    uint8_t active_queue;  // TX_QUEUE_COUNT or higher: none
+    uint8_t library_data_before_frame[39];
+    void*   frame_on_air;
+    uint8_t library_data_after_frame[4];
+    TxQueue queues[TX_QUEUE_COUNT];
 };
 static_assert(offsetof(TxQueue, state) == 17);
-static_assert(offsetof(TxState, statistics) == 4);
 static_assert(offsetof(TxState, frame_on_air) == 0x28);
 static_assert(offsetof(TxState, queues) == 0x30);
 static_assert(sizeof(TxQueue) == 36);
 
-// The library's transmit state has no public name of its own, only its second field has
+// The library's transmit state has no public name of its own, only the field at offset 4 has
 extern TxState tx_state asm("lmacConfMib-4");
 
 // The queue whose RTS has no result yet, TX_QUEUE_COUNT: none
@@ -212,7 +211,8 @@ extern "C" void repair_stuck_wifi_queue()
             return;
         if (is_active)
         {
-            // As if nobody had answered: the library sends the frame again, or gives it up
+            // As if nobody had answered: the library sends the frame again, or gives it up.
+            // Not the core_ version, which only works inside the interrupt handler.
             lmacProcessAckTimeout();
         }
         else
