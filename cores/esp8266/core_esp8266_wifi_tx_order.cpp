@@ -16,14 +16,16 @@
  * queue active until its end is handled, then do the library's work.
  *
  * A long interrupt lock, as for sending infrared, can also hide the end of a
- * frame completely. Then the queue of that frame waits forever. As no interrupt
- * tells about it, repair_stuck_wifi_queue() looks for such a queue.
+ * frame completely. Then its queue waits forever, or, if the library still sees
+ * the frame as on air, nothing is sent any more. No interrupt reports this, so
+ * repair_stuck_wifi_queue() looks for it.
  */
 
 #include <cstddef>
 #include <c_types.h>
 
 #include "Arduino.h"
+#include "coredecls.h"
 #include "esp8266_peri.h"
 #include "interrupts.h"
 #include "user_interface.h"
@@ -192,23 +194,23 @@ extern "C" void repair_stuck_wifi_queue()
         return;
     last_check_ms = now;
 
-    const uint32_t         queue_index = watched_queue;
-    TxQueue&               queue       = tx_state.queues[queue_index];
+    const uint32_t queue_index = watched_queue;
+    TxQueue&       queue       = tx_state.queues[queue_index];
+    // With Wi-Fi off, every radio queue is off, which says nothing about a stuck one
+    const bool             is_wifi_on = wifi_get_opmode() != NULL_MODE;
     esp8266::InterruptLock lock;
-    const bool             on_air = tx_state.active_queue == queue_index;
-    void*                  frame  = on_air ? tx_state.frame_on_air : queue.frame;
+    const bool             is_active = tx_state.active_queue == queue_index;
+    void*                  frame     = is_active ? tx_state.frame_on_air : queue.frame;
     const TxQueueState     stuck_state
-        = on_air ? TxQueueState::TX_QUEUE_STATE_ON_AIR : TxQueueState::TX_QUEUE_STATE_WAITING;
-    // All of these must hold: repairing a queue that the library still handles can reset the board
-    const bool looks_stuck = frame != nullptr && queue.state == stuck_state
-                             && !is_radio_queue_enabled(queue.radio_queue)
-                             && wifi_get_opmode() != NULL_MODE;
+        = is_active ? TxQueueState::TX_QUEUE_STATE_ON_AIR : TxQueueState::TX_QUEUE_STATE_WAITING;
+    const bool looks_stuck = is_wifi_on && frame != nullptr && queue.state == stuck_state
+                             && !is_radio_queue_enabled(queue.radio_queue);
     if (looks_stuck && (stuck_checks == 0 || frame == watched_frame))
     {
         watched_frame = frame;
         if (++stuck_checks < STUCK_CHECK_COUNT)
             return;
-        if (on_air)
+        if (is_active)
         {
             // As if nobody had answered: the library sends the frame again, or gives it up
             lmacProcessAckTimeout();

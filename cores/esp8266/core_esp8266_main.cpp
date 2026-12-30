@@ -27,6 +27,7 @@
 
 #include <Arduino.h>
 #include "Schedule.h"
+#include "coredecls.h"
 extern "C" {
 #include "ets_sys.h"
 #include "os_type.h"
@@ -246,8 +247,6 @@ extern "C" void __loop_end (void)
 }
 
 extern "C" void loop_end (void) __attribute__ ((weak, alias("__loop_end")));
-
-extern "C" void repair_stuck_wifi_queue(void);  // core_esp8266_wifi_tx_order.cpp
 
 static void loop_wrapper() {
     static bool setup_done = false;
