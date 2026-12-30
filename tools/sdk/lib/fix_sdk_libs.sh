@@ -152,7 +152,8 @@ rm -f eagle_lwip_if.o user_interface.o eap.o
 # cores/esp8266/core_esp8266_wifi_tx_order.cpp
 xtensa-lx106-elf-ar x libpp.a wdev.o
 wdevcs=$(sha256sum wdev.o | awk '{print $1}')
-for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError; do
+for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError \
+	lmacProcessTxSuccess lmacProcessAckTimeout; do
 	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
 	if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_${SYMBOL}$"; then
 		echo "PATCH FAILED! wdev.o does not call ${SYMBOL}"
