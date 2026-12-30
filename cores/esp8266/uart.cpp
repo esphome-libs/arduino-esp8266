@@ -947,8 +947,9 @@ uart_ignore_char(char c)
 inline __attribute__((always_inline)) void
 uart_write_char_delay(const int uart_nr, char c)
 {
-    while(uart_tx_fifo_full(uart_nr))
-        esp_yield();
+    // No esp_yield(): the SDK prints in the middle of its own work, and its tasks must not run in between.
+    // For example, stopping the soft AP would free its beacon twice.
+    while(uart_tx_fifo_full(uart_nr)) {}
 
     USF(uart_nr) = c;
 
