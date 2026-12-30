@@ -148,6 +148,16 @@ if [[ $(sha256sum user_interface.o | awk '{print $1}') != $uics || $(sha256sum e
 fi
 rm -f eagle_lwip_if.o user_interface.o eap.o
 
+# The Wi-Fi interrupt handler calls these functions of cores/esp8266/core_esp8266_wifi_tx_order.cpp instead
+xtensa-lx106-elf-ar x libpp.a wdev.o
+if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_lmacProcessRtsStart"; then
+	for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError; do
+		xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
+	done
+	xtensa-lx106-elf-ar r libpp.a wdev.o
+fi
+rm -f wdev.o
+
 if [[ ${VERSION:0:9} == "NONOSDK30" ]]; then
 	# v3.0.0 and up use a non-standard pvPortMalloc.
 	# SDK Library global replace
