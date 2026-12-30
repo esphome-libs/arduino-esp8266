@@ -14,7 +14,7 @@
 
 - Copy .a files from SDK `lib` directory to this directory
 - Run `fix_sdk_libs.sh`
-- Check that `xtensa-lx106-elf-nm libpp.a | grep 'U core_lmac'` lists four functions. Without them the core still builds, but without the fix in `cores/esp8266/core_esp8266_wifi_tx_order.cpp`. If `libpp.a` changed, also check the register and the data layout described in that file.
+- If `libpp.a` changed, check the register and the data layout in `cores/esp8266/core_esp8266_wifi_tx_order.cpp`
 
 
 ## Updating libstdc++

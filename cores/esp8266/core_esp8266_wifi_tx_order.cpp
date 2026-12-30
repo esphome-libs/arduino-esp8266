@@ -40,7 +40,6 @@ static constexpr uint32_t TX_QUEUE_COUNT = 8;
 enum class TxQueueState : uint8_t
 {
     TX_QUEUE_STATE_WAITING = 1,  // for its turn, or for the answer to its RTS
-    TX_QUEUE_STATE_SENDING = 2,
 };
 
 // The library's own data. The library_data fields are not used here, they only put the others at the right place.
@@ -67,7 +66,7 @@ static_assert(sizeof(TxQueue) == 36);
 // The library's transmit state has no public name of its own, only its second field has
 extern TxState tx_state asm("lmacConfMib-4");
 
-// The queue whose RTS has no result yet, or TX_QUEUE_COUNT or higher
+// The queue whose RTS has no result yet, TX_QUEUE_COUNT: none
 static uint8_t open_rts_queue = TX_QUEUE_COUNT;
 
 static constexpr uint32_t INTERRUPT_TX_END = 1 << 19;
@@ -80,17 +79,15 @@ static inline __attribute__((always_inline)) bool is_end_pending()
 // Returns the older queue that the pending end belongs to (of its frame or its RTS), else new_queue.
 static uint32_t IRAM_ATTR get_queue_to_finish(uint32_t new_queue)
 {
-    if (!is_end_pending())
-        return new_queue;
-    uint32_t     queue            = open_rts_queue;
-    TxQueueState unfinished_state = TxQueueState::TX_QUEUE_STATE_WAITING;
-    if (tx_state.frame_on_air != nullptr)
+    if (is_end_pending())
     {
-        queue            = tx_state.active_queue;
-        unfinished_state = TxQueueState::TX_QUEUE_STATE_SENDING;
+        if (tx_state.frame_on_air != nullptr)
+            return tx_state.active_queue;
+        if (open_rts_queue < TX_QUEUE_COUNT
+            && tx_state.queues[open_rts_queue].state == TxQueueState::TX_QUEUE_STATE_WAITING)
+            return open_rts_queue;
     }
-    return queue < TX_QUEUE_COUNT && tx_state.queues[queue].state == unfinished_state ? queue
-                                                                                      : new_queue;
+    return new_queue;
 }
 
 // Called when new_queue has the result of its RTS. Returns the older queue if the result of its RTS is still open, else
