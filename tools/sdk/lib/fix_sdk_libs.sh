@@ -148,12 +148,18 @@ if [[ $(sha256sum user_interface.o | awk '{print $1}') != $uics || $(sha256sum e
 fi
 rm -f eagle_lwip_if.o user_interface.o eap.o
 
-# The Wi-Fi interrupt handler calls these functions of cores/esp8266/core_esp8266_wifi_tx_order.cpp instead
+# Make the Wi-Fi interrupt handler call the core_ versions of these functions, which are in
+# cores/esp8266/core_esp8266_wifi_tx_order.cpp
 xtensa-lx106-elf-ar x libpp.a wdev.o
-if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_lmacProcessRtsStart"; then
-	for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError; do
-		xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
-	done
+wdevcs=$(sha256sum wdev.o | awk '{print $1}')
+for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError; do
+	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
+	if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_${SYMBOL}$"; then
+		echo "PATCH FAILED! wdev.o does not call ${SYMBOL}"
+		exit 1
+	fi
+done
+if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
 	xtensa-lx106-elf-ar r libpp.a wdev.o
 fi
 rm -f wdev.o
