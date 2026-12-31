@@ -14,6 +14,8 @@ MSS values are in builder/Makefile.arduino
 
 MSS values in boards.txt are only informative
 
-Patches of this fork are in patches/; the Makefile copies them into the builder, which applies them to lwIP
+The patch of this fork is in patches/; the Makefile applies it to lwIP for the build and removes it afterwards
+
+Use GNU make 4 or newer: a build from scratch with make 3.81 (macOS) can silently leave objects out of a library
 
 `tcp-write-exact-pbuf.patch` is espressif/esp-lwip#104. Only `tcp_out.o` of the libraries was rebuilt for it (GCC 10.3.0), the other objects are those of core 3.1.2
