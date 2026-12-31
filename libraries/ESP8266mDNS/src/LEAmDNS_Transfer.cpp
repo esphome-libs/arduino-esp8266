@@ -682,6 +682,8 @@ namespace MDNSImplementation
 
                             const unsigned char* pucEqualSign
                                 = (const unsigned char*)memchr(pucCursor, '=', ucLength);
+                            // Also false without a '='
+                            p_rRRAnswerTXT.m_bKeyValuesOnly &= (pucEqualSign > pucCursor);
                             const size_t stKeyLength
                                 = (pucEqualSign ? (pucEqualSign - pucCursor) : ucLength);
                             if (stKeyLength)
@@ -706,6 +708,8 @@ namespace MDNSImplementation
                             DEBUG_EX_INFO(
                                 DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: TXT "
                                                            "answer contains no items.\n")););
+                            // On its own it is a record without items
+                            p_rRRAnswerTXT.m_bKeyValuesOnly &= (1 == p_u16RDLength);
                             bResult = true;
                         }
 

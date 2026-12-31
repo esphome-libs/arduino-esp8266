@@ -718,8 +718,9 @@ namespace MDNSImplementation
                                                      PSTR("[MDNSResponder] _parseQuery: ERROR! "
                                                           "INVALID answer type (TXT)!\n")););
                                 _collectServiceTxts(*pService);
-                                if (pService->m_Txts
-                                    == ((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_Txts)
+                                if ((((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_bKeyValuesOnly)
+                                    && (pService->m_Txts
+                                        == ((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_Txts))
                                 {
                                     DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(
                                         PSTR("[MDNSResponder] _parseQuery: Service TXT answer "

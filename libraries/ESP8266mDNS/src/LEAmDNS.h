@@ -858,6 +858,8 @@ namespace MDNSImplementation
         struct stcMDNS_RRAnswerTXT: public stcMDNS_RRAnswer
         {
             stcMDNSServiceTxts m_Txts;
+            // Every item was "key=value", the only form we send ourselves
+            bool m_bKeyValuesOnly;
 
             stcMDNS_RRAnswerTXT(const stcMDNS_RRHeader& p_Header, uint32_t p_u32TTL);
             ~stcMDNS_RRAnswerTXT(void);

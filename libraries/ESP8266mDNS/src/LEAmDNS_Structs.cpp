@@ -574,7 +574,7 @@ namespace MDNSImplementation
 
         if ((bResult = (length() == p_Other.length())))
         {
-            // No value and an empty one are the same, "key" and "key="
+            // An empty value may be stored as no value
             // Compare A->B
             for (const stcMDNSServiceTxt* pTxt = m_pTxts; ((bResult) && (pTxt));
                  pTxt                          = pTxt->m_pNext)
@@ -1041,7 +1041,8 @@ namespace MDNSImplementation
     */
     MDNSResponder::stcMDNS_RRAnswerTXT::stcMDNS_RRAnswerTXT(
         const MDNSResponder::stcMDNS_RRHeader& p_Header, uint32_t p_u32TTL) :
-        stcMDNS_RRAnswer(AnswerType_TXT, p_Header, p_u32TTL)
+        stcMDNS_RRAnswer(AnswerType_TXT, p_Header, p_u32TTL),
+        m_bKeyValuesOnly(true)
     {
     }
 
@@ -1059,6 +1060,7 @@ namespace MDNSImplementation
     bool MDNSResponder::stcMDNS_RRAnswerTXT::clear(void)
     {
         m_Txts.clear();
+        m_bKeyValuesOnly = true;
         return true;
     }
 
