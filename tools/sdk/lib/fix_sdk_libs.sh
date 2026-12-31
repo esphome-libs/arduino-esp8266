@@ -160,11 +160,14 @@ for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout l
 		exit 1
 	fi
 done
-# wDev_ProcessFiq() clears the interrupt before it reads which receive buffer was filled last. A frame that arrives in
-# between is handled at once, but its interrupt comes again. The second run finds a buffer that was already handled and
-# has no next one, and stops in an endless loop. Let that run go on, and end it when the list holds no finished frame:
-#  - "l32i.n aX, aY, 8" (load the next buffer) becomes "movi.n aX, 1", so the check always passes
-#  - "beqz.n aX" after the search jumps to the exit check, not to the frame handler; the second line is its relocation
+# wDev_ProcessFiq() clears the interrupt, then reads which receive buffer was filled last. A frame that arrives in
+# between is handled in this run but raises the interrupt again. The next run finds the last buffer already handled and
+# no buffer after it, takes that for an error and loops forever. Skip that error check, and leave when no finished frame
+# is found. The three patches, in order:
+#  1. the error check always passes: "l32i.n aX, aY, 8" (load the next buffer) becomes "movi.n aX, 1"
+#  2. no finished frame found: "beqz.n aX" jumps to the exit check instead of the frame handler
+#  3. the relocation of that jump, so the linker keeps the new target
+# Only the normal receive path: promiscuous mode has its own copy of the check, which is unchanged.
 if [[ ${VERSION} == "NONOSDK221" ]]; then
 	patchFile "wdev.o" "2114" "4" "KC8WIg==" "DBIWIg=="
 	patchFile "wdev.o" "2128" "2" "nL4=" "nO4="
@@ -177,6 +180,8 @@ elif [[ ${VERSION} == "NONOSDK305" ]]; then
 	patchFile "wdev.o" "5858" "4" "qC3cCg==" "DBrcCg=="
 	patchFile "wdev.o" "5891" "2" "nLA=" "rAA="
 	patchFile "wdev.o" "63076" "4" "2gMAAA==" "3wMAAA=="
+else
+	echo "WARN: Unknown addresses in wDev_ProcessFiq() for ${VERSION}"
 fi
 if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
 	xtensa-lx106-elf-ar r libpp.a wdev.o
