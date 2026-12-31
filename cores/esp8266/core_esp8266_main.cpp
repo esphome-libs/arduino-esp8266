@@ -27,6 +27,7 @@
 
 #include <Arduino.h>
 #include "Schedule.h"
+#include "coredecls.h"
 extern "C" {
 #include "ets_sys.h"
 #include "os_type.h"
@@ -256,6 +257,7 @@ static void loop_wrapper() {
     }
     loop();
     loop_end();
+    repair_stuck_wifi_queue();
     cont_check(g_pcont);
     if (serialEventRun) {
         serialEventRun();

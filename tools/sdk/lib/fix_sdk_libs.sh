@@ -148,6 +148,46 @@ if [[ $(sha256sum user_interface.o | awk '{print $1}') != $uics || $(sha256sum e
 fi
 rm -f eagle_lwip_if.o user_interface.o eap.o
 
+# Make the Wi-Fi interrupt handler call the core_ versions of these functions, which are in
+# cores/esp8266/core_esp8266_wifi_tx_order.cpp
+xtensa-lx106-elf-ar x libpp.a wdev.o
+wdevcs=$(sha256sum wdev.o | awk '{print $1}')
+for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError \
+	lmacProcessTxSuccess lmacProcessAckTimeout; do
+	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
+	if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_${SYMBOL}$"; then
+		echo "PATCH FAILED! wdev.o does not call ${SYMBOL}"
+		exit 1
+	fi
+done
+# wDev_ProcessFiq() clears the interrupt, then reads which receive buffer was filled last. A frame that arrives in
+# between is handled in this run but raises the interrupt again. The next run finds the last buffer already handled and
+# no buffer after it, takes that for an error and loops forever. Skip that error check, and leave when no finished frame
+# is found. The three patches, in order:
+#  1. the error check always passes: "l32i.n aX, aY, 8" (load the next buffer) becomes "movi.n aX, 1"
+#  2. no finished frame found: "beqz.n aX" jumps to the exit check instead of the frame handler
+#  3. the relocation of that jump, so the linker keeps the new target
+# Only the normal receive path: promiscuous mode has its own copy of the check, which is unchanged.
+if [[ ${VERSION} == "NONOSDK221" ]]; then
+	patchFile "wdev.o" "2114" "4" "KC8WIg==" "DBIWIg=="
+	patchFile "wdev.o" "2128" "2" "nL4=" "nO4="
+	patchFile "wdev.o" "23132" "4" "OwgAAA==" "PggAAA=="
+elif [[ ${VERSION} == "NONOSDK22x"* ]]; then
+	patchFile "wdev.o" "5822" "4" "qC3cCg==" "DBrcCg=="
+	patchFile "wdev.o" "5855" "2" "nLA=" "rAA="
+	patchFile "wdev.o" "25608" "4" "tgMAAA==" "uwMAAA=="
+elif [[ ${VERSION} == "NONOSDK305" ]]; then
+	patchFile "wdev.o" "5858" "4" "qC3cCg==" "DBrcCg=="
+	patchFile "wdev.o" "5891" "2" "nLA=" "rAA="
+	patchFile "wdev.o" "63076" "4" "2gMAAA==" "3wMAAA=="
+else
+	echo "WARN: Unknown addresses in wDev_ProcessFiq() for ${VERSION}"
+fi
+if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
+	xtensa-lx106-elf-ar r libpp.a wdev.o
+fi
+rm -f wdev.o
+
 if [[ ${VERSION:0:9} == "NONOSDK30" ]]; then
 	# v3.0.0 and up use a non-standard pvPortMalloc.
 	# SDK Library global replace
