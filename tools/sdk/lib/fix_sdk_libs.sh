@@ -152,6 +152,16 @@ rm -f eagle_lwip_if.o user_interface.o eap.o
 # cores/esp8266/core_esp8266_wifi_tx_order.cpp
 xtensa-lx106-elf-ar x libpp.a wdev.o
 wdevcs=$(sha256sum wdev.o | awk '{print $1}')
+# When frames arrive while interrupts are locked, they can fill every receive buffer. wDev_ProcessFiq() then stops in an
+# endless loop, because the last buffer has no next one. Without that check it handles the frames, drops the last one and
+# gives its buffer back, which starts the receiver again. "l32i.n aX, aY, 8" (load next) becomes "movi.n aX, 1".
+if [[ ${VERSION} == "NONOSDK221" ]]; then
+	patchFile "wdev.o" "2114" "4" "KC8WIg==" "DBIWIg=="
+elif [[ ${VERSION} == "NONOSDK22x"* ]]; then
+	patchFile "wdev.o" "5822" "4" "qC3cCg==" "DBrcCg=="
+elif [[ ${VERSION} == "NONOSDK305" ]]; then
+	patchFile "wdev.o" "5858" "4" "qC3cCg==" "DBrcCg=="
+fi
 for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError \
 	lmacProcessTxSuccess lmacProcessAckTimeout; do
 	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
