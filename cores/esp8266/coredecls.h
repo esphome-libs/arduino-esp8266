@@ -17,6 +17,7 @@ bool can_yield();
 void esp_suspend();
 void esp_delay(unsigned long ms);
 void esp_schedule();
+void repair_stuck_wifi_queue(); // after every loop(), core_esp8266_wifi_tx_order.cpp
 void esp_yield();
 void tune_timeshift64 (uint64_t now_us);
 bool sntp_set_timezone_in_seconds(int32_t timezone);
