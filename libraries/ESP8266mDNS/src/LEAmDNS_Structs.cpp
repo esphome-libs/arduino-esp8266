@@ -574,21 +574,24 @@ namespace MDNSImplementation
 
         if ((bResult = (length() == p_Other.length())))
         {
+            // No value and an empty one are the same, "key" and "key="
             // Compare A->B
             for (const stcMDNSServiceTxt* pTxt = m_pTxts; ((bResult) && (pTxt));
                  pTxt                          = pTxt->m_pNext)
             {
                 const stcMDNSServiceTxt* pOtherTxt = p_Other.find(pTxt->m_pcKey);
-                bResult = ((pOtherTxt) && (pTxt->m_pcValue) && (pOtherTxt->m_pcValue)
-                           && (0 == _txtStrcmp(pTxt->m_pcValue, pOtherTxt->m_pcValue)));
+                bResult
+                    = ((pOtherTxt)
+                       && (0 == _txtStrcmp((pTxt->m_pcValue ?: ""), (pOtherTxt->m_pcValue ?: ""))));
             }
             // Compare B->A
             for (const stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; ((bResult) && (pOtherTxt));
                  pOtherTxt                          = pOtherTxt->m_pNext)
             {
                 const stcMDNSServiceTxt* pTxt = find(pOtherTxt->m_pcKey);
-                bResult = ((pTxt) && (pOtherTxt->m_pcValue) && (pTxt->m_pcValue)
-                           && (0 == _txtStrcmp(pOtherTxt->m_pcValue, pTxt->m_pcValue)));
+                bResult
+                    = ((pTxt)
+                       && (0 == _txtStrcmp((pOtherTxt->m_pcValue ?: ""), (pTxt->m_pcValue ?: ""))));
             }
         }
         return bResult;
