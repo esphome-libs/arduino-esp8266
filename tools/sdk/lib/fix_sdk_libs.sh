@@ -160,6 +160,24 @@ for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout l
 		exit 1
 	fi
 done
+# wDev_ProcessFiq() clears the interrupt before it reads which receive buffer was filled last. A frame that arrives in
+# between is handled at once, but its interrupt comes again. The second run finds a buffer that was already handled and
+# has no next one, and stops in an endless loop. Let that run go on, and end it when the list holds no finished frame:
+#  - "l32i.n aX, aY, 8" (load the next buffer) becomes "movi.n aX, 1", so the check always passes
+#  - "beqz.n aX" after the search jumps to the exit check, not to the frame handler; the second line is its relocation
+if [[ ${VERSION} == "NONOSDK221" ]]; then
+	patchFile "wdev.o" "2114" "4" "KC8WIg==" "DBIWIg=="
+	patchFile "wdev.o" "2128" "2" "nL4=" "nO4="
+	patchFile "wdev.o" "23132" "4" "OwgAAA==" "PggAAA=="
+elif [[ ${VERSION} == "NONOSDK22x"* ]]; then
+	patchFile "wdev.o" "5822" "4" "qC3cCg==" "DBrcCg=="
+	patchFile "wdev.o" "5855" "2" "nLA=" "rAA="
+	patchFile "wdev.o" "25608" "4" "tgMAAA==" "uwMAAA=="
+elif [[ ${VERSION} == "NONOSDK305" ]]; then
+	patchFile "wdev.o" "5858" "4" "qC3cCg==" "DBrcCg=="
+	patchFile "wdev.o" "5891" "2" "nLA=" "rAA="
+	patchFile "wdev.o" "63076" "4" "2gMAAA==" "3wMAAA=="
+fi
 if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
 	xtensa-lx106-elf-ar r libpp.a wdev.o
 fi
