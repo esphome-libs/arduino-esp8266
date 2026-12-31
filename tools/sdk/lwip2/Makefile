@@ -2,6 +2,9 @@
 LWIP_PATCH = $(CURDIR)/patches/tcp-write-exact-pbuf.patch
 PATCHED = builder/lwip2-src/src/core/tcp_out.c
 
+# all and install patch the same file
+.NOTPARALLEL:
+
 # The patch is in the lwIP source only during the build: a source that is already there gets it too, and a later
 # build of another branch does not. The object goes too, as make can miss a change made within the same second.
 all install: builder/lwip2-src/README
