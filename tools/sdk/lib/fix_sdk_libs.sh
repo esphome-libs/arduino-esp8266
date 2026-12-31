@@ -148,6 +148,23 @@ if [[ $(sha256sum user_interface.o | awk '{print $1}') != $uics || $(sha256sum e
 fi
 rm -f eagle_lwip_if.o user_interface.o eap.o
 
+# Make the Wi-Fi interrupt handler call the core_ versions of these functions, which are in
+# cores/esp8266/core_esp8266_wifi_tx_order.cpp
+xtensa-lx106-elf-ar x libpp.a wdev.o
+wdevcs=$(sha256sum wdev.o | awk '{print $1}')
+for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError \
+	lmacProcessTxSuccess lmacProcessAckTimeout; do
+	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
+	if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_${SYMBOL}$"; then
+		echo "PATCH FAILED! wdev.o does not call ${SYMBOL}"
+		exit 1
+	fi
+done
+if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
+	xtensa-lx106-elf-ar r libpp.a wdev.o
+fi
+rm -f wdev.o
+
 if [[ ${VERSION:0:9} == "NONOSDK30" ]]; then
 	# v3.0.0 and up use a non-standard pvPortMalloc.
 	# SDK Library global replace
