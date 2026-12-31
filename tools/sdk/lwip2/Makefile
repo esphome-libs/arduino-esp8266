@@ -1,5 +1,6 @@
 
 all install clean: builder/lwip2-src/README
+	cp patches/*.patch builder/patches/
 	make -C builder -f Makefile.arduino $@
 
 latestmaster: downloadmaster install

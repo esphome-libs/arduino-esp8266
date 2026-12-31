@@ -13,3 +13,7 @@ glue and lwIP debug options are in builder/glue/gluedebug.h
 MSS values are in builder/Makefile.arduino
 
 MSS values in boards.txt are only informative
+
+Patches of this fork are in patches/; the Makefile copies them into the builder, which applies them to lwIP
+
+`tcp-write-exact-pbuf.patch` is espressif/esp-lwip#104. Only `tcp_out.o` of the libraries was rebuilt for it (GCC 10.3.0), the other objects are those of core 3.1.2
