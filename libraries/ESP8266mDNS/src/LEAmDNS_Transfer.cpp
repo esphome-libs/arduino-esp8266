@@ -1735,7 +1735,7 @@ namespace MDNSImplementation
             &&                                                         // MyESP._http._tcp.local
             (_writeMDNSRRAttributes(attributes, p_rSendParameter)) &&  // TYPE & CLASS
             (_write32((p_rSendParameter.m_bUnannounce ? 0 : MDNS_SERVICE_TTL), p_rSendParameter))
-            &&                                                         // TTL
+            &&  // TTL
             // RDLength, a record without items is one zero byte (RFC 6763, 6.1)
             (_write16((p_rService.m_Txts.m_pTxts ? p_rService.m_Txts.length() : 1),
                       p_rSendParameter)))
