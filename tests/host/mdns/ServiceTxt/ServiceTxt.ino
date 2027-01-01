@@ -106,8 +106,11 @@ struct Packet {
   }
   void label(const char* s) {
     u8(strlen(s));
-    memcpy(&data[len], s, strlen(s));
-    len += strlen(s);
+    raw(s, strlen(s));
+  }
+  void raw(const char* s, size_t length) {
+    memcpy(&data[len], s, length);
+    len += length;
   }
 };
 
@@ -167,8 +170,8 @@ struct Case {
   size_t knownLength;
   bool expectReply;
   uint16_t type = TYPE_TXT;
-  size_t failFrom = 0;   // the first allocation without memory
-  bool dynamic = false;  // the sketch adds an item for this reply
+  size_t failFrom = 0;               // the first allocation without memory
+  const char* dynamicKey = nullptr;  // the sketch adds or updates this item for this reply
 };
 
 #define ITEMS(s) s, sizeof(s) - 1
@@ -192,15 +195,18 @@ static const Case CASES[] = {
   { "no memory for a value", ITEMS(OURS), false, TYPE_TXT, 5 },
   { "no memory to remember a name still sends the reply", nullptr, 0, true, TYPE_TXT, 1 },
   { "the next query with memory is answered", nullptr, 0, true },
-  { "an item added for one reply", nullptr, 0, true, TYPE_TXT, 0, true },
-  { "no memory for it: the reply goes without", nullptr, 0, true, TYPE_TXT, 1, true },
-  { "no memory for its key", nullptr, 0, true, TYPE_TXT, 2, true },
-  { "no memory for its value", nullptr, 0, true, TYPE_TXT, 3, true },
+  { "an item added for one reply", nullptr, 0, true, TYPE_TXT, 0, "d" },
+  { "no memory for it: the reply goes without", nullptr, 0, true, TYPE_TXT, 1, "d" },
+  { "no memory for its key", nullptr, 0, true, TYPE_TXT, 2, "d" },
+  { "no memory for its value", nullptr, 0, true, TYPE_TXT, 3, "d" },
+  { "no memory for an update keeps the old value", nullptr, 0, true, TYPE_TXT, 1, "c" },
+  { "an item whose key starts with a zero byte", ITEMS(OURS "\3\0=x"), true },
   { "an item longer than its record drops the query", ITEMS("\x40x=y"), false },
   { "the dropped query leaves no reply for the next one", nullptr, 0, false, TYPE_HINFO },
 };
 
-// A response to the service query of setup(): one instance with the TXT items k=<value> and z=1
+// A response to the service query of setup(): one instance with the TXT items k=<value>, z=1, a
+// repeated key and a value that starts with a zero byte
 static void buildResponse(Packet& p, unsigned value) {
   char item[16];
   const int length = snprintf(item, sizeof(item), "k=%u", value);
@@ -228,9 +234,10 @@ static void buildResponse(Packet& p, unsigned value) {
   p.u16(TYPE_TXT);
   p.u16(1);
   p.u32(4500);
-  p.u16(1 + length + 4);
+  static constexpr char OTHERS[] = "\3z=1\3r=1\3r=2\4b=\0\1";
+  p.u16(1 + length + sizeof(OTHERS) - 1);
   p.label(item);
-  p.label("z=1");
+  p.raw(OTHERS, sizeof(OTHERS) - 1);
 }
 
 static constexpr unsigned RESPONSES = 40;  // more than the allocations for one of them
@@ -239,6 +246,8 @@ static unsigned responses = 0;
 static unsigned incomplete = 0;  // responses that did not get all their memory
 static unsigned foundValue = 0;
 static bool foundPart = false;
+static bool foundTooEarly = false;  // items without a callback for them
+static MDNSResponder::hMDNSServiceQuery query = nullptr;
 
 static void onFound(const MDNSResponder::MDNSServiceInfo& info, MDNSResponder::AnswerType type, bool) {
   if (MDNSResponder::AnswerType::Txt != type) {
@@ -266,6 +275,7 @@ static bool sendResponses() {
     return false;
   }
   incomplete += failFrom && (failFrom <= nothrowAllocations);
+  foundTooEarly |= MDNS.hasAnswerTxts(query, 0) && (0 == foundValue);
   failFrom = 0;
   if (RESPONSES == responses) {
     return true;
@@ -286,8 +296,8 @@ static bool gotReply = false;
 static bool replyOk = false;
 
 static void onDynamicTxt(const MDNSResponder::hMDNSService service) {
-  if ((caseIndex < (sizeof(CASES) / sizeof(CASES[0]))) && CASES[caseIndex].dynamic) {
-    MDNS.addDynamicServiceTxt(service, "d", "1");
+  if ((caseIndex < (sizeof(CASES) / sizeof(CASES[0]))) && CASES[caseIndex].dynamicKey) {
+    MDNS.addDynamicServiceTxt(service, CASES[caseIndex].dynamicKey, "1");
   }
 }
 
@@ -311,7 +321,8 @@ void setup() {
   check(MDNS.addServiceTxt(service, "e", ""), "an empty value is accepted");
 
   check(MDNS.setDynamicServiceTxtCallback(service, onDynamicTxt), "a callback for dynamic items");
-  check(nullptr != MDNS.installServiceQuery("find", "tcp", onFound), "a service query");
+  query = MDNS.installServiceQuery("find", "tcp", onFound);
+  check(nullptr != query, "a service query");
 
   client.begin(CLIENT_PORT);
 }
@@ -327,6 +338,7 @@ void loop() {
     }
     check((0 < incomplete) && (RESPONSES > incomplete), "responses without memory at every step");
     check(!foundPart, "the sketch never sees a part of the items");
+    check(!foundTooEarly, "items are only available once the sketch was told");
     check(RESPONSES == foundValue, "the last response with memory is found");
     Serial.printf("%s\n", failures ? "FAILED" : "PASSED");
     exit(failures ? 1 : 0);
@@ -354,7 +366,7 @@ void loop() {
     gotReply = true;
     replyOk = holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
               && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two")
-              && (holds(reply, size, "d=1") == (c.dynamic && !c.failFrom));
+              && (holds(reply, size, "d=1") == (c.dynamicKey && !c.failFrom));
   }
   if (millis() - caseStart < REPLY_WAIT_MS) {
     return;

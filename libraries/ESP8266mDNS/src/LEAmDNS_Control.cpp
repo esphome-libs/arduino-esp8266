@@ -1184,6 +1184,12 @@ namespace MDNSImplementation
                                 true);
                         }
                     }
+                    else if (p_pPTRAnswer->m_u32TTL)
+                    {
+                        // Not an error for the other answers; the service is added from a later one
+                        DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(PSTR(
+                            "[MDNSResponder] _processPTRAnswer: No memory to add a service!\n")););
+                    }
                 }
                 pServiceQuery = _findNextServiceQueryByServiceType(p_pPTRAnswer->m_Header.m_Domain,
                                                                    pServiceQuery);
@@ -1289,21 +1295,27 @@ namespace MDNSImplementation
                 {
                     if (p_pTXTAnswer->m_u32TTL)  // First or update message
                     {
+                        const bool bChanged = !pSQAnswer->m_Txts.compare(p_pTXTAnswer->m_Txts);
+                        if ((bChanged) && (!pSQAnswer->m_Txts.copyFrom(p_pTXTAnswer->m_Txts)))
+                        {
+                            // No memory: keep what we have, the next answer is a change again
+                            DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(PSTR(
+                                "[MDNSResponder] _processTXTAnswer: FAILED to copy the TXTs!\n")););
+                            pServiceQuery = pServiceQuery->m_pNext;
+                            continue;
+                        }
                         pSQAnswer->m_TTLTxts.set(p_pTXTAnswer->m_u32TTL);  // Update TTL tag
                         DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(
                             PSTR("[MDNSResponder] _processTXTAnswer: Updated TTL(%d) for "),
                             (int)p_pTXTAnswer->m_u32TTL);
                                       _printRRDomain(pSQAnswer->m_ServiceDomain);
                                       DEBUG_OUTPUT.printf_P(PSTR(" TXTs\n")););
-                        if (!pSQAnswer->m_Txts.compare(p_pTXTAnswer->m_Txts))
+                        if (bChanged)
                         {
-                            pSQAnswer->m_Txts = p_pTXTAnswer->m_Txts;
                             pSQAnswer->m_u32ContentFlags |= ServiceQueryAnswerType_Txts;
                             pSQAnswer->releaseTxts();
 
-                            // Without memory for the copy, the next answer is a change again
-                            if ((pServiceQuery->m_fnCallback)
-                                && (pSQAnswer->m_Txts.compare(p_pTXTAnswer->m_Txts)))
+                            if (pServiceQuery->m_fnCallback)
                             {
                                 MDNSServiceInfo serviceInfo(
                                     *this, (hMDNSServiceQuery)pServiceQuery,

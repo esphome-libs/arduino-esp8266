@@ -766,7 +766,7 @@ namespace MDNSImplementation
         case DNS_RRTYPE_TXT:
         {
             size_t stTxtLength = ((const stcMDNS_RRAnswerTXT*)&p_RRAnswer)->m_Txts.c_strLength();
-            char*  pTxts       = new char[stTxtLength];
+            char*  pTxts       = new (std::nothrow) char[stTxtLength];
             if (pTxts)
             {
                 ((/*const c_str()!!*/ stcMDNS_RRAnswerTXT*)&p_RRAnswer)->m_Txts.c_str(pTxts);

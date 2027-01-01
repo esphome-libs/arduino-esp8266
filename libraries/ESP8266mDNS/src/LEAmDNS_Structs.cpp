@@ -26,6 +26,8 @@
 #include "LEAmDNS_Priv.h"
 #include "LEAmDNS_lwIPdefs.h"
 
+#include <utility>
+
 namespace esp8266
 {
 
@@ -173,40 +175,24 @@ namespace MDNSImplementation
     }
 
     /*
-        MDNSResponder::stcMDNSServiceTxt::allocValue
-    */
-    char* MDNSResponder::stcMDNSServiceTxt::allocValue(size_t p_stLength)
-    {
-        releaseValue();
-        if (p_stLength)
-        {
-            m_pcValue = new (std::nothrow) char[p_stLength + 1];
-        }
-        return m_pcValue;
-    }
-
-    /*
         MDNSResponder::stcMDNSServiceTxt::setValue
     */
     bool MDNSResponder::stcMDNSServiceTxt::setValue(const char* p_pcValue, size_t p_stLength)
     {
-        bool bResult = false;
-
-        releaseValue();
+        char* pcNewValue = 0;  // No value -> also OK
         if (p_stLength)
         {
-            if (allocValue(p_stLength))
+            pcNewValue = new (std::nothrow) char[p_stLength + 1];
+            if (!pcNewValue)
             {
-                strncpy_P(m_pcValue, p_pcValue, p_stLength);
-                m_pcValue[p_stLength] = 0;
-                bResult               = true;
+                return false;  // Keeps the old value
             }
+            strncpy_P(pcNewValue, p_pcValue, p_stLength);
+            pcNewValue[p_stLength] = 0;
         }
-        else  // No value -> also OK
-        {
-            bResult = true;
-        }
-        return bResult;
+        releaseValue();
+        m_pcValue = pcNewValue;
+        return true;
     }
 
     /*
@@ -309,24 +295,31 @@ namespace MDNSImplementation
     {
         if (this != &p_Other)
         {
-            clear();
-
-            for (stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; pOtherTxt;
-                 pOtherTxt                    = pOtherTxt->m_pNext)
-            {
-                stcMDNSServiceTxt* pTxt = new (std::nothrow) stcMDNSServiceTxt(*pOtherTxt);
-                if ((!pTxt) || ((pOtherTxt->m_pcKey) && (!pTxt->m_pcKey))
-                    || ((pOtherTxt->m_pcValue) && (!pTxt->m_pcValue)))
-                {
-                    // No memory: better an empty list than a part of it
-                    delete pTxt;
-                    clear();
-                    break;
-                }
-                add(pTxt);
-            }
+            copyFrom(p_Other);
         }
         return *this;
+    }
+
+    /*
+        MDNSResponder::stcMDNSServiceTxts::copyFrom
+
+        Without memory for all items it returns false and the list stays as it was.
+    */
+    bool MDNSResponder::stcMDNSServiceTxts::copyFrom(const stcMDNSServiceTxts& p_Other)
+    {
+        stcMDNSServiceTxts copy;
+        for (const stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; pOtherTxt;
+             pOtherTxt                          = pOtherTxt->m_pNext)
+        {
+            stcMDNSServiceTxt* pTxt = new (std::nothrow) stcMDNSServiceTxt;
+            if ((!copy.add(pTxt))
+                || (!pTxt->set(pOtherTxt->m_pcKey, pOtherTxt->m_pcValue, pOtherTxt->m_bTemp)))
+            {
+                return false;
+            }
+        }
+        std::swap(m_pTxts, copy.m_pTxts);
+        return true;
     }
 
     /*
@@ -1627,7 +1620,7 @@ namespace MDNSImplementation
         releaseServiceDomain();
         if (p_stLength)
         {
-            m_pcServiceDomain = new char[p_stLength];
+            m_pcServiceDomain = new (std::nothrow) char[p_stLength];
         }
         return m_pcServiceDomain;
     }
@@ -1656,7 +1649,7 @@ namespace MDNSImplementation
         releaseHostDomain();
         if (p_stLength)
         {
-            m_pcHostDomain = new char[p_stLength];
+            m_pcHostDomain = new (std::nothrow) char[p_stLength];
         }
         return m_pcHostDomain;
     }
@@ -1685,7 +1678,7 @@ namespace MDNSImplementation
         releaseTxts();
         if (p_stLength)
         {
-            m_pcTxts = new char[p_stLength];
+            m_pcTxts = new (std::nothrow) char[p_stLength];
         }
         return m_pcTxts;
     }

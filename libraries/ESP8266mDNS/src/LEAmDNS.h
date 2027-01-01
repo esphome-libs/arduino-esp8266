@@ -629,10 +629,9 @@ namespace MDNSImplementation
             bool  setKey(const char* p_pcKey);
             bool  releaseKey(void);
 
-            char* allocValue(size_t p_stLength);
-            bool  setValue(const char* p_pcValue, size_t p_stLength);
-            bool  setValue(const char* p_pcValue);
-            bool  releaseValue(void);
+            bool setValue(const char* p_pcValue, size_t p_stLength);
+            bool setValue(const char* p_pcValue);
+            bool releaseValue(void);
 
             bool set(const char* p_pcKey, const char* p_pcValue, bool p_bTemp = false);
 
@@ -653,6 +652,7 @@ namespace MDNSImplementation
             ~stcMDNSServiceTxts(void);
 
             stcMDNSServiceTxts& operator=(const stcMDNSServiceTxts& p_Other);
+            bool                copyFrom(const stcMDNSServiceTxts& p_Other);
 
             bool clear(void);
 

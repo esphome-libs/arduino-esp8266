@@ -569,7 +569,7 @@ namespace MDNSImplementation
                     {
                         size_t stTxtLength
                             = ((stcMDNS_RRAnswerTXT*&)p_rpRRAnswer)->m_Txts.c_strLength();
-                        char* pTxts = new char[stTxtLength];
+                        char* pTxts = new (std::nothrow) char[stTxtLength];
                         if (pTxts)
                         {
                             ((stcMDNS_RRAnswerTXT*&)p_rpRRAnswer)->m_Txts.c_str(pTxts);
@@ -689,10 +689,12 @@ namespace MDNSImplementation
 
                             const unsigned char* pucEqualSign
                                 = (const unsigned char*)memchr(pucCursor, '=', ucLength);
-                            // Also false without a '='
-                            p_rRRAnswerTXT.m_bKeyValuesOnly &= (pucEqualSign > pucCursor);
-                            const size_t stKeyLength
-                                = (pucEqualSign ? (pucEqualSign - pucCursor) : ucLength);
+                            // Also false without a '=' or for a key that starts with a zero byte
+                            p_rRRAnswerTXT.m_bKeyValuesOnly
+                                &= ((pucEqualSign > pucCursor) && (*pucCursor));
+                            const size_t stKeyLength = (!*pucCursor    ? 0
+                                                        : pucEqualSign ? (pucEqualSign - pucCursor)
+                                                                       : ucLength);
                             if (stKeyLength)
                             {
                                 bResult = (((pTxt = new (std::nothrow) stcMDNSServiceTxt))
