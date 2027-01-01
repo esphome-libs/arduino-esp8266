@@ -539,7 +539,7 @@ namespace MDNSImplementation
                                               strlen_P(p_pcKey) + 1 +            // '='
                                               (p_pcValue ? strlen_P(p_pcValue) : 0))))
         {
-            pTxt = new stcMDNSServiceTxt;
+            pTxt = new (std::nothrow) stcMDNSServiceTxt;
             if (pTxt)
             {
                 if (p_bBorrow)
@@ -552,7 +552,7 @@ namespace MDNSImplementation
                 else
                 {
                     size_t stLength = (p_pcKey ? strlen(p_pcKey) : 0);
-                    pTxt->m_pcKey   = new char[stLength + 1];
+                    pTxt->m_pcKey   = new (std::nothrow) char[stLength + 1];
                     if (pTxt->m_pcKey)
                     {
                         strncpy(pTxt->m_pcKey, p_pcKey, stLength);
@@ -562,12 +562,17 @@ namespace MDNSImplementation
                     if (p_pcValue)
                     {
                         stLength        = (p_pcValue ? strlen(p_pcValue) : 0);
-                        pTxt->m_pcValue = new char[stLength + 1];
+                        pTxt->m_pcValue = new (std::nothrow) char[stLength + 1];
                         if (pTxt->m_pcValue)
                         {
                             strncpy(pTxt->m_pcValue, p_pcValue, stLength);
                             pTxt->m_pcValue[stLength] = 0;
                         }
+                    }
+                    if ((!pTxt->m_pcKey) || ((p_pcValue) && (!pTxt->m_pcValue)))
+                    {
+                        delete pTxt;
+                        return 0;
                     }
                 }
                 pTxt->m_bTemp = p_bTemp;
@@ -608,9 +613,9 @@ namespace MDNSImplementation
                 p_pTxt->m_pcValue        = const_cast<char*>(p_pcValue);
                 p_pTxt->m_bValueBorrowed = true;
             }
-            else
+            else if (!p_pTxt->update(p_pcValue))
             {
-                p_pTxt->update(p_pcValue);
+                return 0;
             }
             p_pTxt->m_bTemp = p_bTemp;
         }

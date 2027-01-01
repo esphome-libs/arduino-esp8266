@@ -7,7 +7,7 @@
     Borrowed keys and values must not be copied or freed, must mix with copied ones on update
     and removal, must be sent in replies, and must suppress a reply when a query already knows them.
     Items without '=', without a key or with a wrong length must not make the parser drop a valid
-    query or read past the item.
+    query or read past the item. Without memory a query is dropped, and the next one is answered.
     Exits 0 when every case passes.
 */
 
@@ -17,6 +17,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 static constexpr char INSTANCE[] = "txtest";
 static constexpr uint16_t MDNS_PORT = 5353;
@@ -51,6 +52,22 @@ void* operator new[](size_t size) {
     ++wrappedAllocations;
   }
   return operator new(size);
+}
+
+// Allocations that may fail: from this one on they do, 0 for never
+static size_t failFrom = 0;
+static size_t nothrowAllocations = 0;
+
+static bool outOfMemory() {
+  ++nothrowAllocations;
+  return failFrom && (failFrom <= nothrowAllocations);
+}
+
+void* operator new(size_t size, const std::nothrow_t&) noexcept {
+  return outOfMemory() ? nullptr : operator new(size);
+}
+void* operator new[](size_t size, const std::nothrow_t&) noexcept {
+  return outOfMemory() ? nullptr : operator new[](size);
 }
 void operator delete(void* p) noexcept {
   free(p);
@@ -150,6 +167,8 @@ struct Case {
   size_t knownLength;
   bool expectReply;
   uint16_t type = TYPE_TXT;
+  size_t failFrom = 0;   // the first allocation without memory
+  bool dynamic = false;  // the sketch adds an item for this reply
 };
 
 #define ITEMS(s) s, sizeof(s) - 1
@@ -166,16 +185,111 @@ static const Case CASES[] = {
   { "an empty item besides ours", ITEMS(OURS "\0"), true },
   { "only an empty item", ITEMS("\0"), true },
   { "255 characters without '='", longItem, sizeof(longItem), true },
+  { "no memory for a known answer drops the query", ITEMS(OURS), false, TYPE_TXT, 1 },
+  { "no memory for its data", ITEMS(OURS), false, TYPE_TXT, 2 },
+  { "no memory for an item", ITEMS(OURS), false, TYPE_TXT, 3 },
+  { "no memory for a key", ITEMS(OURS), false, TYPE_TXT, 4 },
+  { "no memory for a value", ITEMS(OURS), false, TYPE_TXT, 5 },
+  { "no memory to remember a name still sends the reply", nullptr, 0, true, TYPE_TXT, 1 },
+  { "the next query with memory is answered", nullptr, 0, true },
+  { "an item added for one reply", nullptr, 0, true, TYPE_TXT, 0, true },
+  { "no memory for it: the reply goes without", nullptr, 0, true, TYPE_TXT, 1, true },
+  { "no memory for its key", nullptr, 0, true, TYPE_TXT, 2, true },
+  { "no memory for its value", nullptr, 0, true, TYPE_TXT, 3, true },
   { "an item longer than its record drops the query", ITEMS("\x40x=y"), false },
   { "the dropped query leaves no reply for the next one", nullptr, 0, false, TYPE_HINFO },
 };
 
+// A response to the service query of setup(): one instance with the TXT items k=<value> and z=1
+static void buildResponse(Packet& p, unsigned value) {
+  char item[16];
+  const int length = snprintf(item, sizeof(item), "k=%u", value);
+  p.len = 0;
+  p.u16(0);
+  p.u16(0x8400);  // authoritative response
+  p.u16(0);
+  p.u16(2);
+  p.u16(0);
+  p.u16(0);
+  const uint16_t serviceOffset = p.len;
+  p.label("_find");
+  p.label("_tcp");
+  p.label("local");
+  p.u8(0);
+  p.u16(12);
+  p.u16(1);
+  p.u32(4500);
+  p.u16(6);
+  const uint16_t instanceOffset = p.len;
+  p.label("dev");
+  p.u16(0xc000 | serviceOffset);
+
+  p.u16(0xc000 | instanceOffset);
+  p.u16(TYPE_TXT);
+  p.u16(1);
+  p.u32(4500);
+  p.u16(1 + length + 4);
+  p.label(item);
+  p.label("z=1");
+}
+
+static constexpr unsigned RESPONSES = 40;  // more than the allocations for one of them
+static constexpr uint32_t RESPONSE_WAIT_MS = 50;
+static unsigned responses = 0;
+static unsigned incomplete = 0;  // responses that did not get all their memory
+static unsigned foundValue = 0;
+static bool foundPart = false;
+
+static void onFound(const MDNSResponder::MDNSServiceInfo& info, MDNSResponder::AnswerType type, bool) {
+  if (MDNSResponder::AnswerType::Txt != type) {
+    return;
+  }
+  MDNSResponder::MDNSServiceInfo service = info;
+  const char* k = service.value("k");
+  const char* z = service.value("z");
+  foundPart |= (!k) || (!z);
+  foundValue = k ? atoi(k) : 0;
+}
+
 static WiFiUDP client;
+
+static bool send(const Packet& p) {
+  return client.beginPacket(WiFi.localIP(), MDNS_PORT) && (client.write(p.data, p.len) == p.len)
+         && client.endPacket();
+}
+
+// Each response fails one allocation later than the one before, until nothing fails.
+// True when all were sent.
+static bool sendResponses() {
+  static uint32_t sentAt = 0;
+  if (responses && (millis() - sentAt < RESPONSE_WAIT_MS)) {
+    return false;
+  }
+  incomplete += failFrom && (failFrom <= nothrowAllocations);
+  failFrom = 0;
+  if (RESPONSES == responses) {
+    return true;
+  }
+  static Packet p;
+  buildResponse(p, ++responses);
+  nothrowAllocations = 0;
+  failFrom = responses;
+  check(send(p), "response sent");
+  sentAt = millis();
+  return false;
+}
+
 static size_t caseIndex = 0;
 static uint32_t caseStart = 0;
 static bool sent = false;
 static bool gotReply = false;
 static bool replyOk = false;
+
+static void onDynamicTxt(const MDNSResponder::hMDNSService service) {
+  if ((caseIndex < (sizeof(CASES) / sizeof(CASES[0]))) && CASES[caseIndex].dynamic) {
+    MDNS.addDynamicServiceTxt(service, "d", "1");
+  }
+}
 
 void setup() {
   Serial.begin(115200);
@@ -196,6 +310,9 @@ void setup() {
   check(MDNS.removeServiceTxt(service, "bb"), "a borrowed item is removed without freeing");
   check(MDNS.addServiceTxt(service, "e", ""), "an empty value is accepted");
 
+  check(MDNS.setDynamicServiceTxtCallback(service, onDynamicTxt), "a callback for dynamic items");
+  check(nullptr != MDNS.installServiceQuery("find", "tcp", onFound), "a service query");
+
   client.begin(CLIENT_PORT);
 }
 
@@ -205,6 +322,12 @@ void loop() {
     return;
   }
   if (caseIndex >= (sizeof(CASES) / sizeof(CASES[0]))) {
+    if (!sendResponses()) {
+      return;
+    }
+    check((0 < incomplete) && (RESPONSES > incomplete), "responses without memory at every step");
+    check(!foundPart, "the sketch never sees a part of the items");
+    check(RESPONSES == foundValue, "the last response with memory is found");
     Serial.printf("%s\n", failures ? "FAILED" : "PASSED");
     exit(failures ? 1 : 0);
   }
@@ -213,10 +336,10 @@ void loop() {
   if (!sent) {
     static Packet p;
     buildQuery(p, c.known, c.knownLength, c.type);
-    wrappedAllocations = 0;
+    wrappedAllocations = nothrowAllocations = 0;
+    failFrom = c.failFrom;
     gotReply = replyOk = false;
-    if (!client.beginPacket(WiFi.localIP(), MDNS_PORT) || (client.write(p.data, p.len) != p.len)
-        || !client.endPacket()) {
+    if (!send(p)) {
       Serial.printf("FAIL: %s: query not sent\n", c.name);
       ++failures;
     }
@@ -230,13 +353,17 @@ void loop() {
     size = client.read(reply, sizeof(reply));
     gotReply = true;
     replyOk = holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
-              && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two");
+              && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two")
+              && (holds(reply, size, "d=1") == (c.dynamic && !c.failFrom));
   }
   if (millis() - caseStart < REPLY_WAIT_MS) {
     return;
   }
 
-  check((c.expectReply ? (gotReply && replyOk) : !gotReply) && (0 == wrappedAllocations), c.name);
+  const bool reachedFailure = failFrom <= nothrowAllocations;  // always with 0
+  failFrom = 0;
+  check((c.expectReply ? (gotReply && replyOk) : !gotReply) && (0 == wrappedAllocations) && reachedFailure,
+        c.name);
   ++caseIndex;
   sent = false;
 }

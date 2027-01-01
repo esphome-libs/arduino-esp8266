@@ -120,6 +120,7 @@
 #include <limits>
 #include <PolledTimeout.h>
 #include <map>
+#include <new>
 
 #include "ESP8266WiFi.h"
 

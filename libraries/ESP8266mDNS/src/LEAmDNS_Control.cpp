@@ -455,7 +455,7 @@ namespace MDNSImplementation
 
                             sendParameter.m_u16ID        = p_MsgHeader.m_u16ID;
                             sendParameter.m_bLegacyQuery = true;
-                            sendParameter.m_pQuestions   = new stcMDNS_RRQuestion;
+                            sendParameter.m_pQuestions   = new (std::nothrow) stcMDNS_RRQuestion;
                             if ((bResult = (0 != sendParameter.m_pQuestions)))
                             {
                                 sendParameter.m_pQuestions->m_Header.m_Domain
@@ -1163,9 +1163,9 @@ namespace MDNSImplementation
                         }
                     }
                     else if ((p_pPTRAnswer->m_u32TTL) &&  // Not just a goodbye-message
-                             ((pSQAnswer
-                               = new stcMDNSServiceQuery::stcAnswer)))  // Not yet included -> add
-                                                                        // answer
+                             ((pSQAnswer = new (std::nothrow)
+                                   stcMDNSServiceQuery::stcAnswer)))  // Not yet included -> add
+                                                                      // answer
                     {
                         pSQAnswer->m_ServiceDomain = p_pPTRAnswer->m_PTRDomain;
                         pSQAnswer->m_u32ContentFlags |= ServiceQueryAnswerType_ServiceDomain;
@@ -1301,7 +1301,9 @@ namespace MDNSImplementation
                             pSQAnswer->m_u32ContentFlags |= ServiceQueryAnswerType_Txts;
                             pSQAnswer->releaseTxts();
 
-                            if (pServiceQuery->m_fnCallback)
+                            // Without memory for the copy, the next answer is a change again
+                            if ((pServiceQuery->m_fnCallback)
+                                && (pSQAnswer->m_Txts.compare(p_pTXTAnswer->m_Txts)))
                             {
                                 MDNSServiceInfo serviceInfo(
                                     *this, (hMDNSServiceQuery)pServiceQuery,
@@ -1384,8 +1386,9 @@ namespace MDNSImplementation
                         // 'Goodbye' note)
                         if (p_pAAnswer->m_u32TTL)  // NOT just a 'Goodbye' message
                         {
-                            pIP4Address = new stcMDNSServiceQuery::stcAnswer::stcIP4Address(
-                                p_pAAnswer->m_IPAddress, p_pAAnswer->m_u32TTL);
+                            pIP4Address
+                                = new (std::nothrow) stcMDNSServiceQuery::stcAnswer::stcIP4Address(
+                                    p_pAAnswer->m_IPAddress, p_pAAnswer->m_u32TTL);
                             if ((pIP4Address) && (pSQAnswer->addIP4Address(pIP4Address)))
                             {
                                 pSQAnswer->m_u32ContentFlags |= ServiceQueryAnswerType_IP4Address;
@@ -1473,8 +1476,8 @@ namespace MDNSImplementation
                         // 'Goodbye' note)
                         if (p_pAAAAAnswer->m_u32TTL)  // NOT just a 'Goodbye' message
                         {
-                            pIP6Address = new stcIP6Address(p_pAAAAAnswer->m_IPAddress,
-                                                            p_pAAAAAnswer->m_u32TTL);
+                            pIP6Address = new (std::nothrow)
+                                stcIP6Address(p_pAAAAAnswer->m_IPAddress, p_pAAAAAnswer->m_u32TTL);
                             if ((pIP6Address) && (pSQAnswer->addIP6Address(pIP6Address)))
                             {
                                 pSQAnswer->m_u32ContentFlags |= ServiceQueryAnswerType_IP6Address;
@@ -1755,7 +1758,7 @@ namespace MDNSImplementation
         stcMDNSSendParameter sendParameter;
         sendParameter.m_bCacheFlush = false;  // RFC 6762 10.2
 
-        sendParameter.m_pQuestions = new stcMDNS_RRQuestion;
+        sendParameter.m_pQuestions = new (std::nothrow) stcMDNS_RRQuestion;
         if (((bResult = (0 != sendParameter.m_pQuestions)))
             && ((bResult = _buildDomainForHost(m_pcHostname,
                                                sendParameter.m_pQuestions->m_Header.m_Domain))))
@@ -1815,7 +1818,7 @@ namespace MDNSImplementation
         stcMDNSSendParameter sendParameter;
         sendParameter.m_bCacheFlush = false;  // RFC 6762 10.2
 
-        sendParameter.m_pQuestions = new stcMDNS_RRQuestion;
+        sendParameter.m_pQuestions = new (std::nothrow) stcMDNS_RRQuestion;
         if (((bResult = (0 != sendParameter.m_pQuestions)))
             && ((bResult = _buildDomainForService(p_rService, true,
                                                   sendParameter.m_pQuestions->m_Header.m_Domain))))

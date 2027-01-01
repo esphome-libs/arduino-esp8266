@@ -125,7 +125,7 @@ namespace MDNSImplementation
         releaseKey();
         if (p_stLength)
         {
-            m_pcKey = new char[p_stLength + 1];
+            m_pcKey = new (std::nothrow) char[p_stLength + 1];
         }
         return m_pcKey;
     }
@@ -180,7 +180,7 @@ namespace MDNSImplementation
         releaseValue();
         if (p_stLength)
         {
-            m_pcValue = new char[p_stLength + 1];
+            m_pcValue = new (std::nothrow) char[p_stLength + 1];
         }
         return m_pcValue;
     }
@@ -314,7 +314,16 @@ namespace MDNSImplementation
             for (stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; pOtherTxt;
                  pOtherTxt                    = pOtherTxt->m_pNext)
             {
-                add(new stcMDNSServiceTxt(*pOtherTxt));
+                stcMDNSServiceTxt* pTxt = new (std::nothrow) stcMDNSServiceTxt(*pOtherTxt);
+                if ((!pTxt) || ((pOtherTxt->m_pcKey) && (!pTxt->m_pcKey))
+                    || ((pOtherTxt->m_pcValue) && (!pTxt->m_pcValue)))
+                {
+                    // No memory: better an empty list than a part of it
+                    delete pTxt;
+                    clear();
+                    break;
+                }
+                add(pTxt);
             }
         }
         return *this;
@@ -2278,15 +2287,16 @@ namespace MDNSImplementation
                                                                  bool        p_bAdditionalData,
                                                                  uint16_t    p_u16Offset)
     {
-        bool bResult = false;
+        bool bResult = ((p_pHostnameOrService) && (p_u16Offset));
 
+        // Without memory for the item the name is only written out again instead of compressed
         stcDomainCacheItem* pNewItem = 0;
-        if ((p_pHostnameOrService) && (p_u16Offset)
-            && ((pNewItem
-                 = new stcDomainCacheItem(p_pHostnameOrService, p_bAdditionalData, p_u16Offset))))
+        if ((bResult)
+            && ((pNewItem = new (std::nothrow)
+                     stcDomainCacheItem(p_pHostnameOrService, p_bAdditionalData, p_u16Offset))))
         {
-            pNewItem->m_pNext = m_pDomainCacheItems;
-            bResult           = ((m_pDomainCacheItems = pNewItem));
+            pNewItem->m_pNext   = m_pDomainCacheItems;
+            m_pDomainCacheItems = pNewItem;
         }
         return bResult;
     }
