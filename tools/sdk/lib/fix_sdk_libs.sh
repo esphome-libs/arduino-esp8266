@@ -214,6 +214,11 @@ if [[ ${VERSION} != "NONOSDK221" ]]; then # calls it only from libmain.a
 	redirectToCore libnet80211.a ieee80211_phy_init wl_cnx.o
 fi
 redirectToCore libnet80211.a ieee80211_deliver_data ieee80211_sta.o
+# NONOSDK305 checks these allocations itself. ieee80211_output.o also calls esf_buf_alloc, but for data frames, which do
+# not use the heap, so it is neither redirected nor in the check below.
+if [[ ${VERSION} != "NONOSDK305" ]]; then
+	redirectToCore libnet80211.a esf_buf_alloc ieee80211_ets.o
+fi
 for SYMBOL in ieee80211_phy_init ieee80211_deliver_data; do
 	if xtensa-lx106-elf-nm -A lib*.a 2>/dev/null | grep " U ${SYMBOL}$"; then
 		echo "PATCH FAILED! Not all callers of ${SYMBOL} are redirected"
