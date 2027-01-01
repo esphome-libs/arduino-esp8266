@@ -480,7 +480,7 @@ namespace MDNSImplementation
     */
     size_t MDNSResponder::stcMDNSServiceTxts::c_strLength(void) const
     {
-        return length();
+        return (m_pTxts ? length() : 1);  // c_str() also closes an empty string
     }
 
     /*
