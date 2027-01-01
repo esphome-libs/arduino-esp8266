@@ -1,13 +1,12 @@
 /*
- * Two functions of the closed Wi-Fi library (libnet80211.a) that use memory from
- * the heap without checking that they got it, so the board crashed when the heap
- * was used up.
+ * Three functions of the closed Wi-Fi library (libnet80211.a and libpp.a) that
+ * use memory from the heap without checking that they got it, so the board
+ * crashed when the heap was used up.
  *
  * fix_sdk_libs.sh makes the library call the core_ functions below instead of its
  * own functions of the same name.
  *
- * Not covered: frames received by the board's own access point, and the management
- * frames the library sends.
+ * Not covered: frames received by the board's own access point, and its beacon.
  */
 
 #include <cstddef>
@@ -79,6 +78,9 @@ extern "C"
 
     void core_ieee80211_phy_init(uint32_t phy_mode);
     void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame);
+
+    void* esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
+    void* core_esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
 }
 
 // A rate as 802.11 frames carry it: in steps of 0.5 Mbit/s, marked when every device has to support it
@@ -150,6 +152,35 @@ void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame)
     ppRecycleRxPkt(frame);
 }
 
+// The library's codes for frames that take memory from the heap. Smaller ones have their own code and a fixed pool.
+static constexpr uint32_t FRAME_TYPE_65_TO_256_BYTES = 4;
+static constexpr uint32_t FRAME_TYPE_OVER_256_BYTES  = 6;
+
+// Gets a management frame to send. The library takes four blocks from the heap for it but only checks the first one.
+// Check that all four fit and return no frame otherwise, which the callers handle. Only the beacon of the board's own
+// access point still crashes without its frame. Not used with NONOSDK305, which checks all four itself.
+void* core_esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length)
+{
+    if (type == FRAME_TYPE_65_TO_256_BYTES || type == FRAME_TYPE_OVER_256_BYTES)
+    {
+        // Same sizes and order as in the library, so its own allocations right after this fit too
+        const size_t     sizes[]     = { 40, 12, 32, length };
+        constexpr size_t block_count = sizeof(sizes) / sizeof(sizes[0]);
+        void*            blocks[block_count];
+        bool             all_fit = true;
+        for (size_t i = 0; i < block_count; i++)
+        {
+            blocks[i] = pvPortMalloc(sizes[i], nullptr, 0);
+            all_fit   = all_fit && blocks[i] != nullptr;
+        }
+        for (void* block : blocks)
+            vPortFree(block, nullptr, 0);
+        if (!all_fit)
+            return nullptr;
+    }
+    return esf_buf_alloc(pbuf, type, length);
+}
+
 #else
-#error "A new SDK has been added. Check this file against its libnet80211.a."
+#error "A new SDK has been added. Check this file against its libnet80211.a and libpp.a."
 #endif
