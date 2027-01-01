@@ -23,8 +23,25 @@
 
 extern "C"
 {
-    // The library's Wi-Fi state
-    extern uint8_t g_ic[];
+    // The library's Wi-Fi state, as far as it is used here
+    struct LibraryWifiState
+    {
+        uint8_t unused_0[44];
+        uint8_t rate_count;
+        uint8_t rates[15];  // what the board tells others it supports, see RATES
+        uint8_t unused_60[64];
+        uint8_t data_rate;  // PHY_RATE_ codes
+        uint8_t management_rate;
+        uint8_t unknown_126;  // no reader found
+        uint8_t unknown_127;  // no reader found
+        uint8_t unused_128[380];
+        uint8_t first_rate;  // the part of rates to use, also set by wifi_set_user_sup_rate()
+        uint8_t last_rate;
+    };
+    static_assert(offsetof(LibraryWifiState, rate_count) == 0x2C);
+    static_assert(offsetof(LibraryWifiState, data_rate) == 0x7C);
+    static_assert(offsetof(LibraryWifiState, first_rate) == 0x1FC);
+    extern LibraryWifiState g_ic;
 
     // The pbuf of the library, which is the one of lwIP 1.4: the header of lwIP 2 does not fit
     struct LibraryPbuf
@@ -64,27 +81,43 @@ extern "C"
     void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame);
 }
 
-// The library's tables in flash have 16 bytes per rate, of which only this one is used. The first 4 are the 802.11b
-// rates.
-static constexpr uint32_t RATE_COUNT_11B = 4;
-static const uint8_t      RATES[12] PROGMEM
-    = { 0x8B, 0x96, 0x82, 0x84, 0x0C, 0x18, 0x30, 0x60, 0x6C, 0x12, 0x24, 0x48 };
+// A rate as 802.11 frames carry it: in steps of 0.5 Mbit/s, marked when every device has to support it
+static constexpr uint8_t rate(float mbit)
+{
+    return mbit * 2;
+}
+static constexpr uint8_t basic_rate(float mbit)
+{
+    return 0x80 | rate(mbit);
+}
+
+// In the order of support_rate in user_interface.h: the 802.11b rates, then the 802.11g rates
+static constexpr uint8_t RATES[] PROGMEM = {
+    basic_rate(5.5f), basic_rate(11), basic_rate(1), basic_rate(2), rate(6),  rate(12),
+    rate(24),         rate(48),       rate(54),      rate(9),       rate(18), rate(36),
+};
+static_assert(sizeof(RATES) == RATE_11G36M + 1);
+
+// The codes that FIXED_RATE in user_interface.h leaves out
+static constexpr uint8_t PHY_RATE_1  = 0;
+static constexpr uint8_t PHY_RATE_11 = 3;
 
 // Runs for every beacon of the access point. The library copied a table of 212 bytes to the heap to read 5 or 13 bytes
 // of it, and crashed without a free block for the copy.
 void core_ieee80211_phy_init(uint32_t phy_mode)
 {
     const bool     only_11b   = phy_mode == PHY_MODE_11B;
-    const uint32_t rate_count = only_11b ? RATE_COUNT_11B : sizeof(RATES);
+    const uint8_t  last_rate  = only_11b ? RATE_11B2M : RATE_11G36M;
+    const uint32_t rate_count = last_rate + 1;
 
-    g_ic[0x1FC] = 0;
-    g_ic[0x1FD] = rate_count - 1;
-    g_ic[0x2C]  = rate_count;
-    g_ic[0x7C]  = only_11b ? 3 : 12;
-    g_ic[0x7D]  = 0;
-    g_ic[0x7E]  = 0;
-    g_ic[0x7F]  = 4;
-    memcpy_P(&g_ic[0x2D], RATES, rate_count);  // last, so nothing has to be kept over the call
+    g_ic.first_rate      = RATE_11B5M;
+    g_ic.last_rate       = last_rate;
+    g_ic.rate_count      = rate_count;
+    g_ic.data_rate       = only_11b ? PHY_RATE_11 : static_cast<uint8_t>(PHY_RATE_54);
+    g_ic.management_rate = PHY_RATE_1;
+    g_ic.unknown_126     = 0;
+    g_ic.unknown_127     = 4;
+    memcpy_P(g_ic.rates, RATES, rate_count);  // last, so nothing has to be kept over the call
 }
 
 static constexpr uint32_t INTERFACE_FLAGS_OFFSET = 57;
