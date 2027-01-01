@@ -56,7 +56,7 @@ extern "C"
     };
     static_assert(offsetof(LibraryPbuf, frame) == 16);
 
-    // A received frame, as far as it is used here
+    // A frame, as far as it is used here
     struct LibraryDescriptor
     {
         uint32_t unused;
@@ -66,10 +66,17 @@ extern "C"
     {
         LibraryPbuf*       pbuf;
         LibraryDescriptor* descriptor;
-        uint8_t            unused[14];
+        LibraryDescriptor* last_descriptor;
+        uint16_t           descriptor_count;
+        void*              buffer;  // only set for a frame to send
+        uint8_t            unused_20[2];
         uint16_t           length;
+        uint8_t            unused_24[12];
+        uint32_t*          send_info;
     };
+    static_assert(offsetof(LibraryFrame, buffer) == 16);
     static_assert(offsetof(LibraryFrame, length) == 22);
+    static_assert(offsetof(LibraryFrame, send_info) == 36);
 
     LibraryPbuf* library_pbuf_alloc(int layer, uint16_t length, int type) asm("pbuf_alloc");
 
@@ -79,6 +86,7 @@ extern "C"
     void core_ieee80211_phy_init(uint32_t phy_mode);
     void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame);
 
+    void* pvPortZalloc(size_t size, const char* file, int line);
     void* esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
     void* core_esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
 }
@@ -156,29 +164,44 @@ void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame)
 static constexpr uint32_t FRAME_TYPE_65_TO_256_BYTES = 4;
 static constexpr uint32_t FRAME_TYPE_OVER_256_BYTES  = 6;
 
+// How the first word of send_info marks these types
+static constexpr uint32_t SEND_INFO_65_TO_256_BYTES = 1 << 20;
+static constexpr uint32_t SEND_INFO_OVER_256_BYTES  = 1 << 30;
+
+static constexpr size_t LIBRARY_DESCRIPTOR_SIZE = 12;
+static constexpr size_t SEND_INFO_SIZE          = 32;
+
 // Gets a management frame to send. The library takes four blocks from the heap for it but only checks the first one.
-// Check that all four fit and return no frame otherwise, which the callers handle. Only the beacon of the board's own
-// access point still crashes without its frame. Not used with NONOSDK305, which checks all four itself.
+// Do the same here with all four checked. Without one of them there is no frame, which the callers handle. Only the
+// beacon of the board's own access point still crashes without its frame. The library frees the blocks after sending.
+// Not used with NONOSDK305, which checks all four itself.
 void* core_esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length)
 {
-    if (type == FRAME_TYPE_65_TO_256_BYTES || type == FRAME_TYPE_OVER_256_BYTES)
+    if (type != FRAME_TYPE_65_TO_256_BYTES && type != FRAME_TYPE_OVER_256_BYTES)
+        return esf_buf_alloc(pbuf, type, length);
+
+    auto* frame = static_cast<LibraryFrame*>(pvPortMalloc(sizeof(LibraryFrame), nullptr, 0));
+    auto* descriptor
+        = static_cast<LibraryDescriptor*>(pvPortMalloc(LIBRARY_DESCRIPTOR_SIZE, nullptr, 0));
+    auto* send_info = static_cast<uint32_t*>(pvPortZalloc(SEND_INFO_SIZE, nullptr, 0));
+    void* buffer    = pvPortMalloc(length, nullptr, 0);
+    if (frame == nullptr || descriptor == nullptr || send_info == nullptr || buffer == nullptr)
     {
-        // Same sizes and order as in the library, so its own allocations right after this fit too
-        const size_t     sizes[]     = { 40, 12, 32, length };
-        constexpr size_t block_count = sizeof(sizes) / sizeof(sizes[0]);
-        void*            blocks[block_count];
-        bool             all_fit = true;
-        for (size_t i = 0; i < block_count; i++)
-        {
-            blocks[i] = pvPortMalloc(sizes[i], nullptr, 0);
-            all_fit   = all_fit && blocks[i] != nullptr;
-        }
-        for (void* block : blocks)
-            vPortFree(block, nullptr, 0);
-        if (!all_fit)
-            return nullptr;
+        vPortFree(buffer, nullptr, 0);
+        vPortFree(send_info, nullptr, 0);
+        vPortFree(descriptor, nullptr, 0);
+        vPortFree(frame, nullptr, 0);
+        return nullptr;
     }
-    return esf_buf_alloc(pbuf, type, length);
+    *send_info
+        = type == FRAME_TYPE_65_TO_256_BYTES ? SEND_INFO_65_TO_256_BYTES : SEND_INFO_OVER_256_BYTES;
+    descriptor->buffer      = buffer;
+    frame->descriptor       = descriptor;
+    frame->last_descriptor  = descriptor;
+    frame->descriptor_count = 1;
+    frame->buffer           = buffer;
+    frame->send_info        = send_info;
+    return frame;
 }
 
 #else
