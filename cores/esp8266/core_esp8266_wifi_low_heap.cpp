@@ -35,7 +35,7 @@ extern "C"
         uint8_t unknown_126;  // no reader found
         uint8_t unknown_127;  // no reader found
         uint8_t unused_128[380];
-        uint8_t first_rate;  // the part of rates to use, also set by wifi_set_user_sup_rate()
+        uint8_t first_rate;  // the part of rates to send, also set by wifi_set_user_sup_rate()
         uint8_t last_rate;
     };
     static_assert(offsetof(LibraryWifiState, rate_count) == 0x2C);
@@ -95,8 +95,8 @@ static constexpr uint8_t basic_rate(float mbit)
 static constexpr uint8_t PHY_RATE_1  = 0;
 static constexpr uint8_t PHY_RATE_11 = 3;
 
-// Runs when the Wi-Fi mode is set and, except in NONOSDK221, for beacons of the access point. The library copied a table
-// of 212 bytes to the heap to read 5 or 13 bytes of it, and crashed without a free block for the copy.
+// Runs at the start, when the Wi-Fi mode is set and, except in NONOSDK221, for beacons of the access point. The library
+// copied a table of 212 bytes to the heap to read 5 or 13 bytes of it, and crashed without a free block for the copy.
 void core_ieee80211_phy_init(uint32_t phy_mode)
 {
     const bool    only_11b  = phy_mode == PHY_MODE_11B;

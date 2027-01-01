@@ -214,6 +214,12 @@ if [[ ${VERSION} != "NONOSDK221" ]]; then # calls it only from libmain.a
 	redirectToCore libnet80211.a ieee80211_phy_init wl_cnx.o
 fi
 redirectToCore libnet80211.a ieee80211_deliver_data ieee80211_sta.o
+for SYMBOL in ieee80211_phy_init ieee80211_deliver_data; do
+	if xtensa-lx106-elf-nm -A lib*.a 2>/dev/null | grep " U ${SYMBOL}$"; then
+		echo "PATCH FAILED! Not all callers of ${SYMBOL} are redirected"
+		exit 1
+	fi
+done
 
 if [[ ${VERSION:0:9} == "NONOSDK30" ]]; then
 	# v3.0.0 and up use a non-standard pvPortMalloc.
