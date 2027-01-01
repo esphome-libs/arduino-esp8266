@@ -8,6 +8,7 @@
     and removal, must be sent in replies, and must suppress a reply when a query already knows them.
     Items without '=', without a key or with a wrong length must not make the parser drop a valid
     query or read past the item.
+    A service without items must send one zero byte as its TXT data, and know that record as its own.
     Exits 0 when every case passes.
 */
 
@@ -98,9 +99,9 @@ struct Packet {
 static const char* const EXPECTED[] = { "a=x", "c=three", "e=" };
 #define OURS "\3a=x\7c=three\2e="
 
-// A query of the given type for our instance, plus a second question so it is not a legacy query,
-// maybe with a known TXT answer with the given data: each item with its length byte in front
-static void buildQuery(Packet& p, const char* known, size_t length, uint16_t type) {
+// A query of the given type for our instance of the service, plus a second question so it is not a
+// legacy query, maybe with a known TXT answer with the given data: each item with its length byte in front
+static void buildQuery(Packet& p, const char* service, const char* known, size_t length, uint16_t type) {
   p.len = 0;
   p.u16(0);
   p.u16(0);
@@ -111,7 +112,7 @@ static void buildQuery(Packet& p, const char* known, size_t length, uint16_t typ
   const uint16_t instanceOffset = p.len;
   p.label(INSTANCE);
   const uint16_t serviceOffset = p.len;
-  p.label("_http");
+  p.label(service);
   p.label("_tcp");
   p.label("local");
   p.u8(0);
@@ -119,7 +120,7 @@ static void buildQuery(Packet& p, const char* known, size_t length, uint16_t typ
   p.u16(0x8001);  // IN, unicast reply wanted
 
   p.label("_other");
-  p.u16(0xc000 | (serviceOffset + 6));  // _tcp.local
+  p.u16(0xc000 | (serviceOffset + 1 + strlen(service)));  // _tcp.local
   p.u16(12);
   p.u16(1);
 
@@ -144,12 +145,25 @@ static bool holds(const uint8_t* reply, int size, const char* s) {
   return false;
 }
 
+// A TXT record whose data is a single zero byte
+static bool holdsEmptyTxt(const uint8_t* reply, int size) {
+  for (int i = 0; i + 11 <= size; ++i) {
+    // Type, then the class with or without the cache flush bit, TTL, length and data
+    if ((0 == memcmp(&reply[i], "\0\x10", 2)) && (0 == (reply[i + 2] & 0x7f)) && (1 == reply[i + 3])
+        && (0 == memcmp(&reply[i + 8], "\0\1\0", 3))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 struct Case {
   const char* name;
   const char* known;
   size_t knownLength;
   bool expectReply;
   uint16_t type = TYPE_TXT;
+  bool withoutItems = false;  // ask for the service without items
 };
 
 #define ITEMS(s) s, sizeof(s) - 1
@@ -168,6 +182,10 @@ static const Case CASES[] = {
   { "255 characters without '='", longItem, sizeof(longItem), true },
   { "an item longer than its record drops the query", ITEMS("\x40x=y"), false },
   { "the dropped query leaves no reply for the next one", nullptr, 0, false, TYPE_HINFO },
+  { "a service without items sends one zero byte", nullptr, 0, true, TYPE_TXT, true },
+  { "that known record suppresses its reply", ITEMS("\0"), false, TYPE_TXT, true },
+  { "so does one without data", "", 0, false, TYPE_TXT, true },
+  { "another known record does not", ITEMS("\3a=x"), true, TYPE_TXT, true },
 };
 
 static WiFiUDP client;
@@ -195,6 +213,7 @@ void setup() {
         "updates mix borrowed and copied strings");
   check(MDNS.removeServiceTxt(service, "bb"), "a borrowed item is removed without freeing");
   check(MDNS.addServiceTxt(service, "e", ""), "an empty value is accepted");
+  check(nullptr != MDNS.addService(INSTANCE, "empty", "tcp", 81), "a service without items is added");
 
   client.begin(CLIENT_PORT);
 }
@@ -212,7 +231,7 @@ void loop() {
   const Case& c = CASES[caseIndex];
   if (!sent) {
     static Packet p;
-    buildQuery(p, c.known, c.knownLength, c.type);
+    buildQuery(p, c.withoutItems ? "_empty" : "_http", c.known, c.knownLength, c.type);
     wrappedAllocations = 0;
     gotReply = replyOk = false;
     if (!client.beginPacket(WiFi.localIP(), MDNS_PORT) || (client.write(p.data, p.len) != p.len)
@@ -229,8 +248,9 @@ void loop() {
     uint8_t reply[1400];
     size = client.read(reply, sizeof(reply));
     gotReply = true;
-    replyOk = holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
-              && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two");
+    replyOk = c.withoutItems ? holdsEmptyTxt(reply, size)
+                             : (holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
+                                && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two"));
   }
   if (millis() - caseStart < REPLY_WAIT_MS) {
     return;

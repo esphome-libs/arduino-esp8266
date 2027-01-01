@@ -1736,9 +1736,11 @@ namespace MDNSImplementation
             (_writeMDNSRRAttributes(attributes, p_rSendParameter)) &&  // TYPE & CLASS
             (_write32((p_rSendParameter.m_bUnannounce ? 0 : MDNS_SERVICE_TTL), p_rSendParameter))
             &&                                                         // TTL
-            (_write16(p_rService.m_Txts.length(), p_rSendParameter)))  // RDLength
+            // RDLength, a record without items is one zero byte (RFC 6763, 6.1)
+            (_write16((p_rService.m_Txts.m_pTxts ? p_rService.m_Txts.length() : 1),
+                      p_rSendParameter)))
         {
-            bResult = true;
+            bResult = ((p_rService.m_Txts.m_pTxts) || (_write8(0, p_rSendParameter)));
             // RData    Txts
             for (stcMDNSServiceTxt* pTxt = p_rService.m_Txts.m_pTxts; ((bResult) && (pTxt));
                  pTxt                    = pTxt->m_pNext)
