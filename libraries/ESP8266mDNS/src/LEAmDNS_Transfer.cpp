@@ -510,17 +510,17 @@ namespace MDNSImplementation
             case DNS_RRTYPE_A:
                 p_rpRRAnswer = new (std::nothrow) stcMDNS_RRAnswerA(header, u32TTL);
                 bResult      = (p_rpRRAnswer)
-                               && (_readRRAnswerA(*(stcMDNS_RRAnswerA*&)p_rpRRAnswer, u16RDLength));
+                          && (_readRRAnswerA(*(stcMDNS_RRAnswerA*&)p_rpRRAnswer, u16RDLength));
                 break;
 #endif
             case DNS_RRTYPE_PTR:
                 p_rpRRAnswer = new (std::nothrow) stcMDNS_RRAnswerPTR(header, u32TTL);
-                bResult = (p_rpRRAnswer)
+                bResult      = (p_rpRRAnswer)
                           && (_readRRAnswerPTR(*(stcMDNS_RRAnswerPTR*&)p_rpRRAnswer, u16RDLength));
                 break;
             case DNS_RRTYPE_TXT:
                 p_rpRRAnswer = new (std::nothrow) stcMDNS_RRAnswerTXT(header, u32TTL);
-                bResult = (p_rpRRAnswer)
+                bResult      = (p_rpRRAnswer)
                           && (_readRRAnswerTXT(*(stcMDNS_RRAnswerTXT*&)p_rpRRAnswer, u16RDLength));
                 break;
 #ifdef MDNS_IP6_SUPPORT
@@ -533,14 +533,14 @@ namespace MDNSImplementation
 #endif
             case DNS_RRTYPE_SRV:
                 p_rpRRAnswer = new (std::nothrow) stcMDNS_RRAnswerSRV(header, u32TTL);
-                bResult = (p_rpRRAnswer)
+                bResult      = (p_rpRRAnswer)
                           && (_readRRAnswerSRV(*(stcMDNS_RRAnswerSRV*&)p_rpRRAnswer, u16RDLength));
                 break;
             default:
                 p_rpRRAnswer = new (std::nothrow) stcMDNS_RRAnswerGeneric(header, u32TTL);
                 bResult      = (p_rpRRAnswer)
-                               && (_readRRAnswerGeneric(*(stcMDNS_RRAnswerGeneric*&)p_rpRRAnswer,
-                                                        u16RDLength));
+                          && (_readRRAnswerGeneric(*(stcMDNS_RRAnswerGeneric*&)p_rpRRAnswer,
+                                                   u16RDLength));
                 break;
             }
             DEBUG_EX_INFO(
