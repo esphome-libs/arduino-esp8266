@@ -94,6 +94,16 @@ redefineSym() {
 	return
 }
 
+# Make an extracted object call the core_ version of a function
+callCoreVersion() {
+	local OBJ="$1" SYMBOL="$2"
+	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} "$OBJ"
+	if ! xtensa-lx106-elf-nm "$OBJ" | grep -q " U core_${SYMBOL}$"; then
+		echo "PATCH FAILED! $OBJ does not call ${SYMBOL}"
+		exit 1
+	fi
+}
+
 # # xtensa-lx106-elf-ar x libwpa2.a eap.o
 if [[ "--shell" == "$1" ]]; then
 	# need to poke around a bit
@@ -154,11 +164,7 @@ xtensa-lx106-elf-ar x libpp.a wdev.o
 wdevcs=$(sha256sum wdev.o | awk '{print $1}')
 for SYMBOL in lmacProcessRtsStart lmacProcessTXStartData lmacProcessCtsTimeout lmacProcessTxRtsError \
 	lmacProcessTxSuccess lmacProcessAckTimeout; do
-	xtensa-lx106-elf-objcopy --redefine-sym ${SYMBOL}=core_${SYMBOL} wdev.o
-	if ! xtensa-lx106-elf-nm wdev.o | grep -q " U core_${SYMBOL}$"; then
-		echo "PATCH FAILED! wdev.o does not call ${SYMBOL}"
-		exit 1
-	fi
+	callCoreVersion wdev.o ${SYMBOL}
 done
 # wDev_ProcessFiq() clears the interrupt, then reads which receive buffer was filled last. A frame that arrives in
 # between is handled in this run but raises the interrupt again. The next run finds the last buffer already handled and
@@ -187,6 +193,27 @@ if [[ $(sha256sum wdev.o | awk '{print $1}') != $wdevcs ]]; then
 	xtensa-lx106-elf-ar r libpp.a wdev.o
 fi
 rm -f wdev.o
+
+# Make the library call the core_ versions of these functions, which are in
+# cores/esp8266/core_esp8266_wifi_low_heap.cpp
+redirectToCore() {
+	local LIB="$1" SYMBOL="$2" OBJ OLDCS
+	shift 2
+	for OBJ in "$@"; do
+		xtensa-lx106-elf-ar x "$LIB" "$OBJ"
+		OLDCS=$(sha256sum "$OBJ" | awk '{print $1}')
+		callCoreVersion "$OBJ" ${SYMBOL}
+		if [[ $(sha256sum "$OBJ" | awk '{print $1}') != $OLDCS ]]; then
+			xtensa-lx106-elf-ar r "$LIB" "$OBJ"
+		fi
+		rm -f "$OBJ"
+	done
+}
+redirectToCore libmain.a ieee80211_phy_init app_main.o user_interface.o
+if [[ ${VERSION} != "NONOSDK221" ]]; then # calls it only from libmain.a
+	redirectToCore libnet80211.a ieee80211_phy_init wl_cnx.o
+fi
+redirectToCore libnet80211.a ieee80211_deliver_data ieee80211_sta.o
 
 if [[ ${VERSION:0:9} == "NONOSDK30" ]]; then
 	# v3.0.0 and up use a non-standard pvPortMalloc.
