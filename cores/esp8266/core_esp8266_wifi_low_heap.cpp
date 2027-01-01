@@ -23,12 +23,12 @@
 
 extern "C"
 {
-    // The library's Wi-Fi state, as far as it is used here
-    struct LibraryWifiState
+    // The library's Wi-Fi state, as far as it is used here. Aligned, so bytes can be written as words.
+    struct alignas(4) LibraryWifiState
     {
         uint8_t unused_0[44];
         uint8_t rate_count;
-        uint8_t rates[15];  // what the board tells others it supports, see RATES
+        uint8_t rates[15];  // the rates the board supports
         uint8_t unused_60[64];
         uint8_t data_rate;  // PHY_RATE_ codes
         uint8_t management_rate;
@@ -91,33 +91,39 @@ static constexpr uint8_t basic_rate(float mbit)
     return 0x80 | rate(mbit);
 }
 
-// In the order of support_rate in user_interface.h: the 802.11b rates, then the 802.11g rates
-static constexpr uint8_t RATES[] PROGMEM = {
-    basic_rate(5.5f), basic_rate(11), basic_rate(1), basic_rate(2), rate(6),  rate(12),
-    rate(24),         rate(48),       rate(54),      rate(9),       rate(18), rate(36),
-};
-static_assert(sizeof(RATES) == RATE_11G36M + 1);
-
 // The codes that FIXED_RATE in user_interface.h leaves out
 static constexpr uint8_t PHY_RATE_1  = 0;
 static constexpr uint8_t PHY_RATE_11 = 3;
 
-// Runs for every beacon of the access point. The library copied a table of 212 bytes to the heap to read 5 or 13 bytes
-// of it, and crashed without a free block for the copy.
+// Runs when the Wi-Fi mode is set and, except in NONOSDK221, for beacons of the access point. The library copied a table
+// of 212 bytes to the heap to read 5 or 13 bytes of it, and crashed without a free block for the copy.
 void core_ieee80211_phy_init(uint32_t phy_mode)
 {
-    const bool     only_11b   = phy_mode == PHY_MODE_11B;
-    const uint8_t  last_rate  = only_11b ? RATE_11B2M : RATE_11G36M;
-    const uint32_t rate_count = last_rate + 1;
+    const bool    only_11b  = phy_mode == PHY_MODE_11B;
+    const uint8_t last_rate = only_11b ? RATE_11B2M : RATE_11G36M;
+
+    // In the order of support_rate in user_interface.h. All are written for 802.11b too, which only uses the first 4.
+    uint8_t* rates = g_ic.rates;
+    *rates++       = basic_rate(5.5f);
+    *rates++       = basic_rate(11);
+    *rates++       = basic_rate(1);
+    *rates++       = basic_rate(2);
+    *rates++       = rate(6);
+    *rates++       = rate(12);
+    *rates++       = rate(24);
+    *rates++       = rate(48);
+    *rates++       = rate(54);
+    *rates++       = rate(9);
+    *rates++       = rate(18);
+    *rates++       = rate(36);
 
     g_ic.first_rate      = RATE_11B5M;
     g_ic.last_rate       = last_rate;
-    g_ic.rate_count      = rate_count;
+    g_ic.rate_count      = last_rate + 1;
     g_ic.data_rate       = only_11b ? PHY_RATE_11 : static_cast<uint8_t>(PHY_RATE_54);
     g_ic.management_rate = PHY_RATE_1;
     g_ic.unknown_126     = 0;
     g_ic.unknown_127     = 4;
-    memcpy_P(g_ic.rates, RATES, rate_count);  // last, so nothing has to be kept over the call
 }
 
 static constexpr uint32_t INTERFACE_FLAGS_OFFSET = 57;
