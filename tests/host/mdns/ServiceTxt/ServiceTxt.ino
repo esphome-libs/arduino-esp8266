@@ -1,11 +1,13 @@
 /*
-    Host test for TXT items added with addStaticServiceTxt, run like KnownAnswers:
+    Host test for the TXT items of a service and of a known answer, run like KnownAnswers:
 
         cd tests/host && make FORCE32=1 mdns/ServiceTxt/ServiceTxt
         bin32/ServiceTxt/ServiceTxt
 
     Borrowed keys and values must not be copied or freed, must mix with copied ones on update
     and removal, must be sent in replies, and must suppress a reply when a query already knows them.
+    Items without '=', without a key or with a wrong length must not make the parser drop a valid
+    query or read past the item.
     Exits 0 when every case passes.
 */
 
@@ -19,6 +21,8 @@
 static constexpr char INSTANCE[] = "txtest";
 static constexpr uint16_t MDNS_PORT = 5353;
 static constexpr uint16_t CLIENT_PORT = 5354;
+static constexpr uint16_t TYPE_HINFO = 13;  // not ours, so never answered
+static constexpr uint16_t TYPE_TXT = 16;
 static constexpr uint32_t SETTLE_MS = 6000;  // probing and announcing done
 static constexpr uint32_t REPLY_WAIT_MS = 500;
 
@@ -31,6 +35,8 @@ static const char VALUE_2[] PROGMEM = "two";
 static const char VALUE_3[] PROGMEM = "three";
 
 static size_t arrayAllocations = 0;  // new[] is what copies a key or value
+// Larger than any short item and its record, so only a value length that wrapped gets here
+static size_t wrappedAllocations = 0;
 
 void* operator new(size_t size) {
   void* p = malloc(size ? size : 1);
@@ -41,6 +47,9 @@ void* operator new(size_t size) {
 }
 void* operator new[](size_t size) {
   ++arrayAllocations;
+  if ((200 <= size) && (255 >= size)) {
+    ++wrappedAllocations;
+  }
   return operator new(size);
 }
 void operator delete(void* p) noexcept {
@@ -86,16 +95,17 @@ struct Packet {
 };
 
 // What the service advertises once setup() is done
-static const char* const EXPECTED[] = { "a=x", "c=three" };
+static const char* const EXPECTED[] = { "a=x", "c=three", "e=" };
+#define OURS "\3a=x\7c=three\2e="
 
-// A TXT query for our instance, plus a second question so it is not a legacy query, maybe with
-// a known TXT answer holding the given strings
-static void buildQuery(Packet& p, const char* const* known, size_t count) {
+// A query of the given type for our instance, plus a second question so it is not a legacy query,
+// maybe with a known TXT answer with the given data: each item with its length byte in front
+static void buildQuery(Packet& p, const char* known, size_t length, uint16_t type) {
   p.len = 0;
   p.u16(0);
   p.u16(0);
   p.u16(2);
-  p.u16(count ? 1 : 0);
+  p.u16(known ? 1 : 0);
   p.u16(0);
   p.u16(0);
   const uint16_t instanceOffset = p.len;
@@ -105,7 +115,7 @@ static void buildQuery(Packet& p, const char* const* known, size_t count) {
   p.label("_tcp");
   p.label("local");
   p.u8(0);
-  p.u16(16);      // TXT
+  p.u16(type);
   p.u16(0x8001);  // IN, unicast reply wanted
 
   p.label("_other");
@@ -113,19 +123,14 @@ static void buildQuery(Packet& p, const char* const* known, size_t count) {
   p.u16(12);
   p.u16(1);
 
-  if (count) {
+  if (known) {
     p.u16(0xc000 | instanceOffset);
     p.u16(16);
     p.u16(1);
     p.u32(4500);
-    const size_t rdLength = p.len;
-    p.u16(0);
-    for (size_t i = 0; i < count; ++i) {
-      p.label(known[i]);
-    }
-    const uint16_t n = p.len - rdLength - 2;
-    p.data[rdLength] = n >> 8;
-    p.data[rdLength + 1] = n & 0xff;
+    p.u16(length);
+    memcpy(&p.data[p.len], known, length);
+    p.len += length;
   }
 }
 
@@ -141,17 +146,28 @@ static bool holds(const uint8_t* reply, int size, const char* s) {
 
 struct Case {
   const char* name;
-  const char* const* known;
-  size_t knownCount;
+  const char* known;
+  size_t knownLength;
   bool expectReply;
+  uint16_t type = TYPE_TXT;
 };
 
-static const char* const STALE[] = { "a=x", "c=3" };
+#define ITEMS(s) s, sizeof(s) - 1
+static char longItem[256];  // a length byte and 255 characters without '='
 
 static const Case CASES[] = {
   { "reply holds borrowed and copied items", nullptr, 0, true },
-  { "known TXT answer suppresses the reply", EXPECTED, 2, false },
-  { "a different known value does not", STALE, 2, true },
+  { "known TXT answer suppresses the reply", ITEMS(OURS), false },
+  { "a different known value does not", ITEMS("\3a=x\3c=3\2e="), true },
+  { "no value is not our empty value", ITEMS("\3a=x\7c=three\1e"), true },
+  { "an item without '='", ITEMS("\4flag"), true },
+  { "an item without '=' before one with it", ITEMS("\4flag\3x=y"), true },
+  { "an item without a key besides ours", ITEMS("\2=b" OURS), true },
+  { "an empty item besides ours", ITEMS(OURS "\0"), true },
+  { "only an empty item", ITEMS("\0"), true },
+  { "255 characters without '='", longItem, sizeof(longItem), true },
+  { "an item longer than its record drops the query", ITEMS("\x40x=y"), false },
+  { "the dropped query leaves no reply for the next one", nullptr, 0, false, TYPE_HINFO },
 };
 
 static WiFiUDP client;
@@ -163,6 +179,8 @@ static bool replyOk = false;
 
 void setup() {
   Serial.begin(115200);
+  longItem[0] = (char)255;
+  memset(&longItem[1], 'k', sizeof(longItem) - 1);
   MDNS.begin(INSTANCE);
   MDNSResponder::hMDNSService service = MDNS.addService(INSTANCE, "http", "tcp", 80);
 
@@ -176,6 +194,7 @@ void setup() {
   check(MDNS.addServiceTxt(service, "a", "x") && MDNS.addStaticServiceTxt(service, KEY_C, VALUE_3),
         "updates mix borrowed and copied strings");
   check(MDNS.removeServiceTxt(service, "bb"), "a borrowed item is removed without freeing");
+  check(MDNS.addServiceTxt(service, "e", ""), "an empty value is accepted");
 
   client.begin(CLIENT_PORT);
 }
@@ -193,7 +212,8 @@ void loop() {
   const Case& c = CASES[caseIndex];
   if (!sent) {
     static Packet p;
-    buildQuery(p, c.known, c.knownCount);
+    buildQuery(p, c.known, c.knownLength, c.type);
+    wrappedAllocations = 0;
     gotReply = replyOk = false;
     if (!client.beginPacket(WiFi.localIP(), MDNS_PORT) || (client.write(p.data, p.len) != p.len)
         || !client.endPacket()) {
@@ -210,13 +230,13 @@ void loop() {
     size = client.read(reply, sizeof(reply));
     gotReply = true;
     replyOk = holds(reply, size, EXPECTED[0]) && holds(reply, size, EXPECTED[1])
-              && !holds(reply, size, "bb=two");
+              && holds(reply, size, EXPECTED[2]) && !holds(reply, size, "bb=two");
   }
   if (millis() - caseStart < REPLY_WAIT_MS) {
     return;
   }
 
-  check(c.expectReply ? (gotReply && replyOk) : !gotReply, c.name);
+  check((c.expectReply ? (gotReply && replyOk) : !gotReply) && (0 == wrappedAllocations), c.name);
   ++caseIndex;
   sent = false;
 }

@@ -718,8 +718,9 @@ namespace MDNSImplementation
                                                      PSTR("[MDNSResponder] _parseQuery: ERROR! "
                                                           "INVALID answer type (TXT)!\n")););
                                 _collectServiceTxts(*pService);
-                                if (pService->m_Txts
-                                    == ((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_Txts)
+                                if ((((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_bKeyValuesOnly)
+                                    && (pService->m_Txts
+                                        == ((stcMDNS_RRAnswerTXT*)pKnownRRAnswer)->m_Txts))
                                 {
                                     DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(
                                         PSTR("[MDNSResponder] _parseQuery: Service TXT answer "
@@ -835,6 +836,9 @@ namespace MDNSImplementation
         }
         for (stcMDNSService* pService = m_pServices; pService; pService = pService->m_pNext)
         {
+            // A dropped query must not leave its planned reply for the next one
+            pService->m_u8ReplyMask = 0;
+
             if (pService->m_ProbeInformation.m_bTiebreakNeeded)
             {
                 DEBUG_EX_ERR(

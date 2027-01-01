@@ -491,7 +491,9 @@ namespace MDNSImplementation
         stcMDNS_RRHeader header;
         uint32_t         u32TTL;
         uint16_t         u16RDLength;
-        if ((_readRRHeader(header)) && (_udpRead32(u32TTL)) && (_udpRead16(u16RDLength)))
+        // The data must be in the packet: its length is allocated before it is read
+        if ((_readRRHeader(header)) && (_udpRead32(u32TTL)) && (_udpRead16(u16RDLength))
+            && (u16RDLength <= m_pUDPContext->getSize()))
         {
             /*  DEBUG_EX_INFO(
                     DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswer: Reading 0x%04X answer
@@ -630,6 +632,8 @@ namespace MDNSImplementation
         MDNSResponder::_readRRAnswerTXT
 
         Read TXT items from a buffer like 4c#=15ff=20
+        An item without '=' is a key without a value, and one without a key is ignored
+        (RFC 6763, 6.4).
     */
     bool MDNSResponder::_readRRAnswerTXT(MDNSResponder::stcMDNS_RRAnswerTXT& p_rRRAnswerTXT,
                                          uint16_t                            p_u16RDLength)
@@ -651,13 +655,20 @@ namespace MDNSImplementation
                     bResult = true;
 
                     const unsigned char* pucCursor = pucBuffer;
-                    while ((pucCursor < (pucBuffer + p_u16RDLength)) && (bResult))
+                    const unsigned char* pucEnd    = (pucBuffer + p_u16RDLength);
+                    while ((pucCursor < pucEnd) && (bResult))
                     {
                         bResult = false;
 
                         stcMDNSServiceTxt* pTxt     = 0;
                         unsigned char      ucLength = *pucCursor++;  // Length of the next txt item
-                        if (ucLength)
+                        if (ucLength > (pucEnd - pucCursor))
+                        {
+                            DEBUG_EX_ERR(DEBUG_OUTPUT.printf_P(
+                                PSTR("[MDNSResponder] _readRRAnswerTXT: Item ends after the "
+                                     "record!\n")););
+                        }
+                        else if (ucLength)
                         {
                             DEBUG_EX_INFO(
                                 static char sacBuffer[64]; *sacBuffer = 0;
@@ -669,23 +680,26 @@ namespace MDNSImplementation
                                     PSTR("[MDNSResponder] _readRRAnswerTXT: Item(%u): %s\n"),
                                     ucLength, sacBuffer););
 
-                            unsigned char* pucEqualSign = (unsigned char*)os_strchr(
-                                (const char*)pucCursor, '=');  // Position of the '=' sign
-                            unsigned char ucKeyLength;
-                            if ((pucEqualSign) && ((ucKeyLength = (pucEqualSign - pucCursor))))
+                            const unsigned char* pucEqualSign
+                                = (const unsigned char*)memchr(pucCursor, '=', ucLength);
+                            // Also false without a '='
+                            p_rRRAnswerTXT.m_bKeyValuesOnly &= (pucEqualSign > pucCursor);
+                            const size_t stKeyLength
+                                = (pucEqualSign ? (pucEqualSign - pucCursor) : ucLength);
+                            if (stKeyLength)
                             {
-                                unsigned char ucValueLength
-                                    = (ucLength - (pucEqualSign - pucCursor + 1));
                                 bResult = (((pTxt = new stcMDNSServiceTxt))
-                                           && (pTxt->setKey((const char*)pucCursor, ucKeyLength))
-                                           && (pTxt->setValue((const char*)(pucEqualSign + 1),
-                                                              ucValueLength)));
+                                           && (pTxt->setKey((const char*)pucCursor, stKeyLength))
+                                           && ((!pucEqualSign)
+                                               || (pTxt->setValue((const char*)(pucEqualSign + 1),
+                                                                  (ucLength - stKeyLength - 1)))));
                             }
                             else
                             {
-                                DEBUG_EX_ERR(
-                                    DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: "
-                                                               "INVALID TXT format (No '=')!\n")););
+                                DEBUG_EX_INFO(DEBUG_OUTPUT.printf_P(
+                                    PSTR("[MDNSResponder] _readRRAnswerTXT: "
+                                         "Ignoring an item without a key\n")););
+                                bResult = true;
                             }
                             pucCursor += ucLength;
                         }
@@ -694,6 +708,8 @@ namespace MDNSImplementation
                             DEBUG_EX_INFO(
                                 DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: TXT "
                                                            "answer contains no items.\n")););
+                            // On its own it is a record without items
+                            p_rRRAnswerTXT.m_bKeyValuesOnly &= (1 == p_u16RDLength);
                             bResult = true;
                         }
 
@@ -703,17 +719,14 @@ namespace MDNSImplementation
                             pTxt->m_pNext                 = p_rRRAnswerTXT.m_Txts.m_pTxts;
                             p_rRRAnswerTXT.m_Txts.m_pTxts = pTxt;
                         }
-                        else  // At least no TXT (might be OK, if length was 0) OR an error
+                        else if (!bResult)
                         {
-                            if (!bResult)
-                            {
-                                DEBUG_EX_ERR(
-                                    DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: "
-                                                               "FAILED to read TXT item!\n"));
-                                    DEBUG_OUTPUT.printf_P(PSTR("RData dump:\n")); _udpDump(
-                                        (m_pUDPContext->tell() - p_u16RDLength), p_u16RDLength);
-                                    DEBUG_OUTPUT.printf_P(PSTR("\n")););
-                            }
+                            DEBUG_EX_ERR(
+                                DEBUG_OUTPUT.printf_P(PSTR("[MDNSResponder] _readRRAnswerTXT: "
+                                                           "FAILED to read TXT item!\n"));
+                                DEBUG_OUTPUT.printf_P(PSTR("RData dump:\n"));
+                                _udpDump((m_pUDPContext->tell() - p_u16RDLength), p_u16RDLength);
+                                DEBUG_OUTPUT.printf_P(PSTR("\n")););
                             if (pTxt)
                             {
                                 delete pTxt;

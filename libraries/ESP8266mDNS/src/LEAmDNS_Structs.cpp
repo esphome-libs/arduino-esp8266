@@ -480,7 +480,7 @@ namespace MDNSImplementation
     */
     size_t MDNSResponder::stcMDNSServiceTxts::c_strLength(void) const
     {
-        return length();
+        return (m_pTxts ? length() : 1);  // c_str() also closes an empty string
     }
 
     /*
@@ -574,21 +574,24 @@ namespace MDNSImplementation
 
         if ((bResult = (length() == p_Other.length())))
         {
+            // An empty value may be stored as no value
             // Compare A->B
             for (const stcMDNSServiceTxt* pTxt = m_pTxts; ((bResult) && (pTxt));
                  pTxt                          = pTxt->m_pNext)
             {
                 const stcMDNSServiceTxt* pOtherTxt = p_Other.find(pTxt->m_pcKey);
-                bResult = ((pOtherTxt) && (pTxt->m_pcValue) && (pOtherTxt->m_pcValue)
-                           && (0 == _txtStrcmp(pTxt->m_pcValue, pOtherTxt->m_pcValue)));
+                bResult
+                    = ((pOtherTxt)
+                       && (0 == _txtStrcmp((pTxt->m_pcValue ?: ""), (pOtherTxt->m_pcValue ?: ""))));
             }
             // Compare B->A
             for (const stcMDNSServiceTxt* pOtherTxt = p_Other.m_pTxts; ((bResult) && (pOtherTxt));
                  pOtherTxt                          = pOtherTxt->m_pNext)
             {
                 const stcMDNSServiceTxt* pTxt = find(pOtherTxt->m_pcKey);
-                bResult = ((pTxt) && (pOtherTxt->m_pcValue) && (pTxt->m_pcValue)
-                           && (0 == _txtStrcmp(pOtherTxt->m_pcValue, pTxt->m_pcValue)));
+                bResult
+                    = ((pTxt)
+                       && (0 == _txtStrcmp((pOtherTxt->m_pcValue ?: ""), (pTxt->m_pcValue ?: ""))));
             }
         }
         return bResult;
@@ -1038,7 +1041,8 @@ namespace MDNSImplementation
     */
     MDNSResponder::stcMDNS_RRAnswerTXT::stcMDNS_RRAnswerTXT(
         const MDNSResponder::stcMDNS_RRHeader& p_Header, uint32_t p_u32TTL) :
-        stcMDNS_RRAnswer(AnswerType_TXT, p_Header, p_u32TTL)
+        stcMDNS_RRAnswer(AnswerType_TXT, p_Header, p_u32TTL),
+        m_bKeyValuesOnly(true)
     {
     }
 
@@ -1056,6 +1060,7 @@ namespace MDNSImplementation
     bool MDNSResponder::stcMDNS_RRAnswerTXT::clear(void)
     {
         m_Txts.clear();
+        m_bKeyValuesOnly = true;
         return true;
     }
 
