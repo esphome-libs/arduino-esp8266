@@ -214,6 +214,8 @@ if [[ ${VERSION} != "NONOSDK221" ]]; then # calls it only from libmain.a
 	redirectToCore libnet80211.a ieee80211_phy_init wl_cnx.o
 fi
 redirectToCore libnet80211.a ieee80211_deliver_data ieee80211_sta.o
+redirectToCore libnet80211.a pbuf_alloc ieee80211_hostap.o
+redirectToCore libnet80211.a ets_post ieee80211_hostap.o
 # NONOSDK305 checks these allocations itself. ieee80211_output.o also calls esf_buf_alloc, but for data frames, which do
 # not use the heap, so it is neither redirected nor in the check below.
 if [[ ${VERSION} != "NONOSDK305" ]]; then

@@ -1,12 +1,13 @@
 /*
- * Three functions of the closed Wi-Fi library (libnet80211.a and libpp.a) that
- * use memory from the heap without checking that they got it, so the board
- * crashed when the heap was used up.
+ * The closed Wi-Fi library (libnet80211.a and libpp.a) uses memory from the
+ * heap without checking that it got it, so the board crashed when the heap
+ * was used up.
  *
- * fix_sdk_libs.sh makes the library call the core_ functions below instead of its
- * own functions of the same name.
+ * fix_sdk_libs.sh makes the library call the core_ functions below instead of
+ * the functions of the same name without core_.
  *
- * Not covered: frames received by the board's own access point, and its beacon.
+ * Not covered, both only for the board's own access point: its beacon, and the
+ * key exchange when a device joins with a password (libwpa.a).
  */
 
 #include <cstddef>
@@ -86,6 +87,9 @@ extern "C"
     void core_ieee80211_phy_init(uint32_t phy_mode);
     void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame);
 
+    LibraryPbuf* core_pbuf_alloc(int layer, uint16_t length, int type);
+    bool         core_ets_post(uint8_t task, ETSSignal signal, ETSParam parameter);
+
     void* pvPortZalloc(size_t size, const char* file, int line);
     void* esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
     void* core_esf_buf_alloc(void* pbuf, uint32_t type, uint32_t length);
@@ -158,6 +162,30 @@ void core_ieee80211_deliver_data(const uint8_t** interface, LibraryFrame* frame)
         }
     }
     ppRecycleRxPkt(frame);
+}
+
+// For frames received by the board's own access point (ieee80211_hostap.o). The library allocates a pbuf, fills it in
+// without a check and posts it right away. Without memory it gets this spare pbuf, and core_ets_post() drops the frame.
+// The spare one is free again after each post, so one is enough.
+static LibraryPbuf spare_pbuf;
+
+LibraryPbuf* core_pbuf_alloc(int layer, uint16_t length, int type)
+{
+    LibraryPbuf* pbuf = library_pbuf_alloc(layer, length, type);
+    // Only this type is used without a check
+    if (pbuf == nullptr && type == LIBRARY_PBUF_REF)
+        return &spare_pbuf;
+    return pbuf;
+}
+
+bool core_ets_post(uint8_t task, ETSSignal signal, ETSParam parameter)
+{
+    if (parameter == reinterpret_cast<ETSParam>(&spare_pbuf))
+    {
+        ppRecycleRxPkt(static_cast<LibraryFrame*>(spare_pbuf.frame));
+        return false;  // ets_post() returns false when it worked
+    }
+    return ets_post(task, signal, parameter);
 }
 
 // The library's codes for frames that take memory from the heap. Smaller ones have their own code and a fixed pool.
