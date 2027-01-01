@@ -21,6 +21,8 @@
 static constexpr char INSTANCE[] = "txtest";
 static constexpr uint16_t MDNS_PORT = 5353;
 static constexpr uint16_t CLIENT_PORT = 5354;
+static constexpr uint16_t TYPE_HINFO = 13;  // not ours, so never answered
+static constexpr uint16_t TYPE_TXT = 16;
 static constexpr uint32_t SETTLE_MS = 6000;  // probing and announcing done
 static constexpr uint32_t REPLY_WAIT_MS = 500;
 
@@ -96,9 +98,9 @@ struct Packet {
 static const char* const EXPECTED[] = { "a=x", "c=three", "e=" };
 #define OURS "\3a=x\7c=three\2e="
 
-// A TXT query for our instance, plus a second question so it is not a legacy query, maybe with
-// a known TXT answer with the given data: each item with its length byte in front
-static void buildQuery(Packet& p, const char* known, size_t length) {
+// A query of the given type for our instance, plus a second question so it is not a legacy query,
+// maybe with a known TXT answer with the given data: each item with its length byte in front
+static void buildQuery(Packet& p, const char* known, size_t length, uint16_t type) {
   p.len = 0;
   p.u16(0);
   p.u16(0);
@@ -113,7 +115,7 @@ static void buildQuery(Packet& p, const char* known, size_t length) {
   p.label("_tcp");
   p.label("local");
   p.u8(0);
-  p.u16(16);      // TXT
+  p.u16(type);
   p.u16(0x8001);  // IN, unicast reply wanted
 
   p.label("_other");
@@ -147,6 +149,7 @@ struct Case {
   const char* known;
   size_t knownLength;
   bool expectReply;
+  uint16_t type = TYPE_TXT;
 };
 
 #define ITEMS(s) s, sizeof(s) - 1
@@ -164,6 +167,7 @@ static const Case CASES[] = {
   { "only an empty item", ITEMS("\0"), true },
   { "255 characters without '='", longItem, sizeof(longItem), true },
   { "an item longer than its record drops the query", ITEMS("\x40x=y"), false },
+  { "the dropped query leaves no reply for the next one", nullptr, 0, false, TYPE_HINFO },
 };
 
 static WiFiUDP client;
@@ -208,7 +212,7 @@ void loop() {
   const Case& c = CASES[caseIndex];
   if (!sent) {
     static Packet p;
-    buildQuery(p, c.known, c.knownLength);
+    buildQuery(p, c.known, c.knownLength, c.type);
     wrappedAllocations = 0;
     gotReply = replyOk = false;
     if (!client.beginPacket(WiFi.localIP(), MDNS_PORT) || (client.write(p.data, p.len) != p.len)

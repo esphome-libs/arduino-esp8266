@@ -836,6 +836,9 @@ namespace MDNSImplementation
         }
         for (stcMDNSService* pService = m_pServices; pService; pService = pService->m_pNext)
         {
+            // A dropped query must not leave its planned reply for the next one
+            pService->m_u8ReplyMask = 0;
+
             if (pService->m_ProbeInformation.m_bTiebreakNeeded)
             {
                 DEBUG_EX_ERR(
